@@ -1,6 +1,6 @@
 # Working on Mobber
 
-Read [README.md](README.md) for supported hardware, setup and the operator workflow. Claude Code imports these instructions from `CLAUDE.md`.
+Read [VISION.md](VISION.md) before changing the product experience. Start with what the room needs to see and how the operator can stay in the discussion. [README.md](README.md) covers supported hardware, setup and the current workflow. Claude Code imports these instructions from `CLAUDE.md`.
 
 ## Where a change belongs
 

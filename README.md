@@ -1,5 +1,7 @@
 # Mobber
 
+[Product vision](VISION.md) · What someone walking into a design session halfway through should see on the wall.
+
 Mobber helps an engineering team run a design session from one laptop. It transcribes the discussion locally, tracks speakers and keeps a [living design document](#living-design-document). At checkpoints, Claude can suggest edits for the operator to review. A separate projector window shows only what the operator shares.
 
 ## Quick start
