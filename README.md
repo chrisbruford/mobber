@@ -1,24 +1,94 @@
 # Mobber
 
-A single-operator design session on one Mac. Keep the transcript and checkpoint controls on your laptop. Move the projector window to the room display using an extended desktop.
+Mobber helps an engineering team run a design session from one laptop. It transcribes the discussion locally, tracks speakers and lets an operator send checkpoints to Claude. A separate projector window shows only what the operator shares.
 
-## Run
+## Quick start
 
-Use an Apple silicon Mac with macOS 14 or newer, Swift 6 command line tools, Python 3.9+, Node 24+, pnpm 10 and Claude Code signed in with a subscription. From this folder run
+Only the operator needs to install Mobber. **For live transcription, use an Apple silicon Mac with macOS 14 or newer.** The speech worker uses Apple Core ML. You can try the sample discussion and type notes without downloading speech models, signing in to Claude or connecting a second screen.
+
+### 1. Install the tools
+
+Open Terminal. If you already have Git, Node.js 24+ and pnpm 10, skip to [Start Mobber](#2-start-mobber).
+
+1. On macOS, run `xcode-select --install` to get Apple's [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools), including Git and Swift. Finish the installer before continuing. On other systems, install [Git](https://git-scm.com/downloads) for the sample and manual notes.
+2. Install [Node.js](https://nodejs.org/en/download) 24 or newer with npm. Open a new Terminal window and check `node --version`.
+3. Install the [pnpm](https://pnpm.io/installation) version pinned in this repository with `npm install --global pnpm@10.34.9`. Check `pnpm --version`.
+
+### 2. Start Mobber
+
+Run these commands from the folder where you want to keep the project.
 
 ```sh
+git clone https://github.com/chrisbruford/mobber.git
+cd mobber
 pnpm install --frozen-lockfile
-pnpm speech
 pnpm start
 ```
 
-The speech setup builds a Swift worker. It downloads and verifies Cohere Transcribe 2 2B and Nemotron 3 fast32 under `.mobber/models/` (about 4.3 GB). SpeakerKit and Whisper small.en use the Hugging Face cache under Documents. Repeat setup after a speech code change, then restart the server. For subsequent runs use `pnpm start`. Open [Mobber](http://127.0.0.1:4317/) in Chrome. Use one operator tab. The sample and manual notes work without speech setup.
+Wait for `Mobber ready at http://127.0.0.1:4317`. Leave Terminal running and open [http://127.0.0.1:4317/](http://127.0.0.1:4317/) in Chrome on the same laptop. Use one operator tab.
+
+Select **Try a sample discussion**. You should see a transcript with three speakers. Choose **Summarise → Preview text** to inspect a checkpoint locally. Only **Send to Claude** sends it to Anthropic.
+
+Press **Control+C** in Terminal to stop the server. To start it again, run `pnpm start` from the `mobber` folder. Run all remaining commands from that folder too.
+
+### 3. Enable live transcription
+
+Stop the server first. Check for Apple silicon (`arm64`), Swift 6 or newer, and Python 3.9 or newer. If needed, update the Command Line Tools and install [Python for macOS](https://www.python.org/downloads/macos/).
+
+```sh
+uname -m
+swift --version
+python3 --version
+```
+
+Allow about **8 GB of free space** for dependencies, the build and speech models. The first setup needs internet access to GitHub and Hugging Face. It can take several minutes.
+
+```sh
+pnpm speech && pnpm start
+```
+
+Setup builds the Swift worker, then downloads and verifies Cohere Transcribe 2 2B and Nemotron 3 fast32 in `.mobber/models/` (about 4.3 GB). Whisper small.en and SpeakerKit use the Hugging Face cache under Documents. Allow Terminal access to Documents if macOS asks. Both model pairs should report that they are ready before the server starts. Repeat `pnpm speech` after changes to the speech worker.
+
+**Check the microphone.** Open Mobber, choose **Sessions → New session**, then **Start recording → Start microphone**. Allow Chrome to use the microphone. Speak a sentence and select **Pause**. The level meter should move while you speak. Once the clip finishes processing, you should see your words and the model names. The first clip can take longer while the models load.
+
+### 4. Enable Claude checkpoints (optional)
+
+Stop the server with **Control+C** and install the [Claude Code CLI](https://code.claude.com/docs/en/quickstart) on the operator's laptop. Sign in with a Claude subscription that includes Claude Code. Skip the login command if you're already signed in.
+
+```sh
+claude --version
+claude auth login
+claude auth status --text
+pnpm start
+```
+
+In a new session, select **Try a sample discussion → Summarise → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply should appear in the operator window. Mobber uses the signed-in subscription and requires no API key.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| `pnpm` is missing or npm denies a global install | Replace `pnpm` in each command with `npx pnpm@10.34.9`, for example `npx pnpm@10.34.9 start`. |
+| Port 4317 is in use | Stop the other server or run `PORT=4320 pnpm start` on macOS and open [http://127.0.0.1:4320/](http://127.0.0.1:4320/). Sessions are specific to the browser profile and port. Return to the original address to see previous sessions. |
+| The level meter stays flat | Check Chrome's microphone permission for the local site, [macOS microphone access](https://support.apple.com/guide/mac-help/control-access-to-the-microphone-on-mac-mchla1b1e1fe/mac) for Chrome and the selected input device. |
+| Speech is unavailable | Stop the server, rerun `pnpm speech` and check for download or build errors. Run `pnpm start` after setup succeeds. |
+| Claude won't start | Check `claude auth status --text` in the terminal that starts Mobber. Use your Claude subscription login. The app skips API-key authentication. |
+| The projector window doesn't open | Allow pop-ups for the local site. Set the second display to extend your desktop, then move the new window onto it. |
+
+### Using Whisper
 
 The transcript shows the models used for the latest clip. [Cohere and Nemotron](reports/Local%20speech%20experiments.md) run locally by default. If the pair cannot load, the worker uses Whisper small.en and SpeakerKit. If Cohere fails to decode a clip or reaches its token limit, Whisper retries that clip with the same Nemotron speaker history.
 
-To use the [original speech pipeline](BENCHMARK.md), run `MOBBER_WHISPER_MODEL=small.en pnpm start`. On a fresh machine, setting that variable for `pnpm speech` too skips the larger downloads. The experimental `medium.en` override works the same way and needs its own setup.
+To skip the larger downloads on a fresh Mac, use the [original speech pipeline](BENCHMARK.md) for setup and startup. Keep the override on subsequent starts.
 
-## First run
+```sh
+MOBBER_WHISPER_MODEL=small.en pnpm speech
+MOBBER_WHISPER_MODEL=small.en pnpm start
+```
+
+The experimental `medium.en` override works the same way and needs its own setup. To switch to the default models, run `pnpm speech` and `pnpm start` without the override.
+
+## Run a design session
 
 1. Edit the session title. Select **Try a sample discussion** for a rehearsal. Use **Sessions** to create a clean session for the meeting.
 2. Select **Projector** and move the new window onto the second screen. Only content you explicitly show appears there. **Clear screen** returns it to standby.
@@ -46,7 +116,7 @@ Nemotron tracks up to eight voices across clips, including after **Pause** and *
 - The server listens on loopback. Microphone samples go to a local Swift process. Mobber does not save raw recordings. Speaker history and voice references stay in process memory until another session supplies audio or the process exits. After that, repeat introductions. Names and existing transcripts remain in browser storage.
 - Attribution is an estimate. A close match between two names can appear as **Unknown**. Short turns, similar voices, overlapping speech and changes of microphone position can still cause mistakes.
 - This POC uses English speech and the browser's default microphone. Rehearse with two people in the actual room. Check names and technical terms. Speech can be missed at clip boundaries. Unsaved audio is lost if the tab closes or processing fails.
-- Session text and Claude session IDs stay in this browser's local storage. Export before clearing site data. Claude Code stores its own conversation history. Checkpoints send text to Anthropic and count against the signed-in account's usage. No model is invoked automatically.
+- Session text and Claude session IDs stay in this browser's local storage. Export before clearing site data. Claude Code stores its own conversation history. Checkpoints send text to Anthropic and count against the signed-in account's usage. Claude runs only when the operator sends a checkpoint.
 - Vue 3 and TypeScript render the operator and projector views. The local Node server runs the speech worker and the installed Claude CLI with tools disabled. [Conversation branching](conversation-branching.md) is future work.
 
 ## Checks
