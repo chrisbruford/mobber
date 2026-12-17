@@ -1,5 +1,6 @@
-import { onMounted, ref, type Ref } from 'vue';
-import { speakerId, type Session } from './session.ts';
+import { onBeforeUnmount, onMounted, reactive, ref, type Ref } from 'vue';
+import { speakerId, type Session, type Turn } from './session.ts';
+import { labels, newInput, take, unpack, type Mode, type Source } from './streams.ts';
 
 export function speechText(text: string) {
   return text.replace(/\s*\[\s*(?:blank_audio|silence)\s*\]\s*/gi, ' ').trim();
@@ -11,8 +12,8 @@ export function useAudio(session: Ref<Session>) {
   const pending = ref(0);
   const engine = ref('');
   const error = ref('');
-  const silent = ref(false);
-  const levels = ref(Array<number>(68).fill(0));
+  const inputs = reactive({ mic: newInput(), call: newInput() });
+  const sources = ref<Source[]>(['mic']);
   const active = ref<string[]>([]);
   const sampleSeconds = ref(0);
   const introError = ref('');
@@ -21,11 +22,10 @@ export function useAudio(session: Ref<Session>) {
   let stream: MediaStream | undefined;
   let context: AudioContext | undefined;
   let mic: AudioWorkletNode | undefined;
+  let controller: AbortController | undefined;
+  let stalled: ReturnType<typeof setTimeout> | undefined;
+  let partial = { buffer: new Uint8Array(6400), used: 0 };
   let queue = Promise.resolve();
-  let frames: Float32Array[] = [];
-  let quiet = 0;
-  let silentFrames = 0;
-  let elapsed = 0;
   let offset = 0;
 
   onMounted(async () => {
@@ -34,18 +34,20 @@ export function useAudio(session: Ref<Session>) {
       if (res.ok) active.value = await res.json();
     } catch { introError.value = 'Could not reach the local speech server.'; }
   });
+  onBeforeUnmount(cancel);
 
-  async function send(s: Session, samples: Float32Array<ArrayBuffer>, base: number, intro?: typeof introduction) {
-    const headers = new Headers({ 'x-session': s.id, 'x-mobber': '1' });
+  async function send(s: Session, source: Source, samples: Float32Array<ArrayBuffer>, base: number, intro?: typeof introduction) {
+    const headers = new Headers({ 'x-session': s.id, 'x-mobber': '1', 'x-source': source });
     if (intro) headers.set('x-speaker', intro.id);
     const res = await fetch(intro ? '/speakers' : '/speech', { method: 'POST', body: samples, headers });
     const data = await res.json();
     if (data.active) active.value = data.active;
     if (!res.ok || data.error) throw Error(data.error || 'Could not transcribe the audio.');
+    const turns: Turn[] = [];
     if (intro) {
       if (data.introduced !== intro.id) throw Error('Could not register this voice. Please try again.');
       s.names[intro.id] = intro.name;
-      return;
+      return turns;
     }
     engine.value = data.engine ?? '';
     if (data.warning) error.value = data.warning;
@@ -56,67 +58,102 @@ export function useAudio(session: Ref<Session>) {
       if (speaker && !Object.hasOwn(s.names, speaker)) {
         s.names[speaker] = 'Speaker ' + (Object.keys(s.names).length + 1);
       }
-      s.turns.push({ speaker, time: base + part.start, text });
+      turns.push({ speaker, time: base + part.start, text, call: source === 'call' || undefined });
     }
+    return turns;
   }
 
-  function flush() {
+  function flush(count = Infinity) {
     const intro = introduction;
     const start = offset;
-    const samples = new Float32Array(frames.reduce((n, f) => n + f.length, 0));
-    let pos = 0;
-    for (const f of frames) { samples.set(f, pos); pos += f.length; }
-    frames = [];
-    quiet = 0;
-    offset += samples.length / 16000;
+    const clips = sources.value.map(source => ({ source, samples: take(inputs[source].frames, count) }));
     if (cancelled) return;
-    if (samples.length < 4000 || !samples.some(x => Math.abs(x) > 0.003)) {
-      if (intro) introError.value = 'No voice detected. Check the microphone and try again.';
+    offset += Math.max(...clips.map(c => c.samples.length)) / 16000;
+    const voiced = clips.filter(c => c.samples.length >= 4000 && c.samples.some(x => Math.abs(x) > 0.003));
+    if (!voiced.length) {
+      if (intro) introError.value = 'No voice detected. Check the selected source and try again.';
       return;
     }
     const s = session.value;
     pending.value++;
-    queue = queue.then(() => send(s, samples, start, intro)).catch(e => {
-      if (intro) { introError.value = e.message; return; }
-      error.value = e.message + ' This clip was not saved.';
-      pause();
+    queue = queue.then(async () => {
+      const turns: Turn[] = [];
+      for (const { source, samples } of voiced) {
+        try { turns.push(...await send(s, source, samples, start, intro)); }
+        catch (e) {
+          const message = e instanceof Error ? e.message : 'Transcription failed.';
+          if (intro) introError.value = message;
+          else {
+            error.value = labels[source] + ' clip lost. ' + message;
+            pause();
+          }
+        }
+      }
+      // Only order this window. A checkpoint may already cite earlier line numbers.
+      s.turns.push(...turns.sort((a, b) => a.time - b.time));
     }).finally(() => { pending.value--; });
   }
 
-  function receive(frame: Float32Array | null) {
-    if (frame === null) {
-      flush();
-      if (!introduction) session.value.seconds = elapsed;
-      introduction = undefined;
-      void context?.close();
-      mic = undefined;
-      context = undefined;
-      starting.value = false;
-      return;
-    }
-    if (!frame.length) return;
-    const rms = Math.sqrt(frame.reduce((a, b) => a + b * b, 0) / frame.length);
-    levels.value = [...levels.value.slice(1), Math.min(1, Math.sqrt(rms * 9))];
-    frames.push(frame);
-    elapsed += frame.length / 16000;
-    silentFrames = rms < 0.0001 ? silentFrames + 1 : 0;
-    silent.value = silentFrames >= 50;
-    if (introduction) {
-      sampleSeconds.value = Math.min(10, frames.length / 10);
-      if (frames.length >= 100) pause();
-      return;
-    }
-    if (Math.floor(elapsed) > session.value.seconds) session.value.seconds = Math.floor(elapsed);
-    quiet = rms < 0.005 ? quiet + 1 : 0;
-    if ((frames.length >= 100 && quiet >= 3) || frames.length >= 180) flush();
-    if (pending.value > 4) {
-      error.value = 'Recording paused while transcription catches up.';
-      pause();
-    }
+  function finish() {
+    if (partial.used >= 4) inputs.call.frames.push(new Float32Array(partial.buffer.buffer, 0, Math.floor(partial.used / 4)));
+    flush();
+    if (!introduction && !cancelled) session.value.seconds = offset;
+    introduction = undefined;
+    void context?.close();
+    stream = mic = context = undefined;
+    starting.value = false;
   }
 
-  async function start(name?: string) {
-    if (recording.value || starting.value || (name && pending.value)) return;
+  function failed(message: string) {
+    if (introduction) {
+      cancelled = true;
+      introError.value = message;
+    } else error.value = message;
+    pause();
+  }
+
+  function receive(source: Source, frame: Float32Array) {
+    if (!frame.length) return;
+    const input = inputs[source];
+    const rms = Math.sqrt(frame.reduce((a, b) => a + b * b, 0) / frame.length);
+    input.levels = [...input.levels.slice(1), Math.min(1, Math.sqrt(rms * 9))];
+    input.silent = rms < 0.0001 ? input.silent + 1 : 0;
+    input.quiet = rms < 0.005 ? input.quiet + 1 : 0;
+    input.frames.push(frame);
+    if (!recording.value) return;
+    const lengths = sources.value.map(key => inputs[key].frames.length);
+    const count = Math.min(...lengths);
+    if (Math.max(...lengths) - count > 20) return failed('Audio sources fell out of sync. Check both devices and resume.');
+    if (introduction) {
+      sampleSeconds.value = Math.min(10, count / 10);
+      if (count >= 100) pause();
+      return;
+    }
+    const elapsed = Math.floor(offset + count / 10);
+    if (elapsed > session.value.seconds) session.value.seconds = elapsed;
+    if ((count >= 100 && sources.value.every(key => inputs[key].quiet >= 3)) || count >= 180) flush(count);
+    if (pending.value > 4) failed('Recording paused while transcription catches up.');
+  }
+
+  async function readCall(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
+    const reader = body.getReader();
+    try {
+      while (!signal.aborted) {
+        clearTimeout(stalled);
+        stalled = setTimeout(() => failed('System audio stalled. Check your output device and resume.'), 4000);
+        const { done, value } = await reader.read();
+        if (done || signal.aborted) break;
+        for (const frame of unpack(value, partial)) {
+          receive('call', frame);
+          if (signal.aborted) break;
+        }
+      }
+    } catch { /* A disconnected stream and a cancelled capture both end this read. */ }
+    if (!signal.aborted) failed('System audio stopped. Check your output device and resume.');
+  }
+
+  async function start(mode: Mode, name?: string) {
+    if (recording.value || starting.value || (name && (pending.value || mode === 'both'))) return;
     cancelled = false;
     sampleSeconds.value = 0;
     introError.value = '';
@@ -126,25 +163,49 @@ export function useAudio(session: Ref<Session>) {
     }
     starting.value = true;
     error.value = '';
-    silentFrames = 0;
-    silent.value = false;
+    sources.value = mode === 'both' ? ['mic', 'call'] : [mode];
+    inputs.mic = newInput();
+    inputs.call = newInput();
+    partial = { buffer: new Uint8Array(6400), used: 0 };
+    controller = new AbortController();
+    const { signal } = controller;
     try {
-      context = new AudioContext({ sampleRate: 16000 });
-      await context.resume();
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
-      await context.audioWorklet.addModule('/mic.js');
-      if (cancelled) throw Error('Cancelled');
-      mic = new AudioWorkletNode(context, 'microphone', { channelCount: 1, channelCountMode: 'explicit' });
-      mic.port.onmessage = e => receive(e.data);
-      context.createMediaStreamSource(stream).connect(mic).connect(context.destination);
-      elapsed = offset = session.value.seconds;
+      if (mode !== 'call') {
+        context = new AudioContext({ sampleRate: 16000 });
+        await context.resume();
+        signal.throwIfAborted();
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
+        signal.throwIfAborted();
+        stream.getAudioTracks()[0]!.enabled = false;
+        await context.audioWorklet.addModule('/mic.js');
+        signal.throwIfAborted();
+        mic = new AudioWorkletNode(context, 'microphone', { channelCount: 1, channelCountMode: 'explicit' });
+        mic.port.onmessage = e => e.data === null ? finish() : receive('mic', e.data);
+      }
+      let call: Response | undefined;
+      if (mode !== 'mic') {
+        call = await fetch('/system-audio', { method: 'POST', signal, headers: { 'x-session': session.value.id, 'x-mobber': '1' } });
+        if (!call.ok) throw Error((await call.json()).error);
+        if (!call.body) throw Error('No system audio stream.');
+      }
+      signal.throwIfAborted();
+      if (stream && context && mic) {
+        const track = stream.getAudioTracks()[0]!;
+        if (track.readyState === 'ended') throw Error('Microphone disconnected.');
+        track.enabled = true;
+        track.onended = () => failed('Microphone disconnected. Check the device and resume.');
+        context.createMediaStreamSource(stream).connect(mic).connect(context.destination);
+      }
+      offset = session.value.seconds;
       recording.value = true;
-      stream.getAudioTracks()[0]!.onended = pause;
-    } catch {
+      if (call?.body) void readCall(call.body, signal);
+    } catch (e) {
+      controller.abort();
       stream?.getTracks().forEach(t => t.stop());
       await context?.close();
+      stream = mic = context = undefined;
       if (!cancelled) {
-        const message = 'Could not start audio. Check microphone permission.';
+        const message = e instanceof Error && e.name === 'Error' ? e.message : 'Could not start audio. Check permissions and retry.';
         if (introduction) introError.value = message;
         else error.value = message;
       }
@@ -156,14 +217,20 @@ export function useAudio(session: Ref<Session>) {
     if (!recording.value) return;
     recording.value = false;
     starting.value = true;
+    clearTimeout(stalled);
+    controller?.abort();
     stream?.getTracks().forEach(t => t.stop());
-    mic?.port.postMessage('flush');
+    if (mic) mic.port.postMessage('flush');
+    else finish();
   }
 
-  function cancelIntro() {
+  function cancel() {
+    if (controller?.signal.aborted) return;
     cancelled = true;
+    controller?.abort();
+    stream?.getTracks().forEach(t => t.stop());
     pause();
   }
 
-  return { start, pause, recording, starting, pending, engine, error, levels, silent, active, sampleSeconds, introError, cancelIntro };
+  return { start, pause, recording, starting, pending, engine, error, inputs, sources, active, sampleSeconds, introError, cancel };
 }

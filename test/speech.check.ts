@@ -59,6 +59,10 @@ try {
     clip(paused('Daniel', 'Okay.', 1), '', 'room'),
     clip(intro('Daniel'), dan, 'visitor'), clip(briefGuest, '', 'visitor'),
     clip(briefGuest, '', 'unintroduced'),
+    // The same voice on both tracks makes a shared or reset enrolment detectable.
+    clip(intro('Samantha'), sam, 'hybrid'), clip(intro('Samantha'), dan, 'hybrid:call'),
+    clip(a, '', 'hybrid'), clip(a, '', 'hybrid:call'), clip(a, '', 'hybrid'),
+    clip(a, '', 'next:call'),
   ].join('');
   const output = execFileSync('speech/.build/release/MobberSpeech', [], { input, encoding: 'utf8', timeout: 120000 });
   const results: Result[] = output.trim().split('\n').map(line => JSON.parse(line));
@@ -114,6 +118,13 @@ try {
   assert.equal(onlyDan.introduced, dan);
   assert.deepEqual(ids(visitor), [undefined], 'a brief unfamiliar voice should not get a name or a new number');
   assert.ok(noIntro.turns[0]!.speaker, 'anonymous sessions still support speaker discovery');
+  const [roomIntro, callIntro, local, remote, localAgain, next] = results.slice(-6);
+  assert.equal(roomIntro?.introduced, sam);
+  assert.equal(callIntro?.introduced, dan);
+  assert.deepEqual(ids(local!), [sam]);
+  assert.deepEqual(ids(remote!), [dan]);
+  assert.deepEqual(ids(localAgain!), [sam]);
+  assert.ok(next!.turns.length && !ids(next!).includes(dan));
   console.log('Speaker continuity, introductions, short replies, sample rejection and session isolation passed.');
 } finally {
   rmSync(folder, { recursive: true, force: true });

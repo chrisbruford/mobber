@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>local.mobber.SystemAudio</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Mobber transcribes audio from all apps on this Mac, including calls and notifications, while system audio recording is on.</string>
+</dict>
+</plist>

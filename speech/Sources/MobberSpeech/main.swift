@@ -96,7 +96,9 @@ func run() async throws {
         return
     }
 
-    var voices = Voices()
+    let roomTracker = tracker
+    let callTracker = tracker.map { Tracker(sharing: $0) }
+    var profiles: [Bool: Voices] = [:]
     var session = ""
     while let line = readLine() {
         let fields = line.split(separator: " ", maxSplits: 2)
@@ -106,15 +108,21 @@ func run() async throws {
             try reply(Response(error: "Invalid audio."))
             continue
         }
-        if fields[0] != session {
-            tracker?.reset()
-            voices = Voices()
-            session = String(fields[0])
+        let call = fields[0].hasSuffix(":call")
+        let id = String(fields[0].dropLast(call ? 5 : 0))
+        if id != session {
+            roomTracker?.reset()
+            callTracker?.reset()
+            profiles.removeAll()
+            session = id
         }
+        let tracker = call ? callTracker : roomTracker
+        var voices = profiles[call] ?? Voices()
+        defer { profiles[call] = voices }
         let audio = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
         guard audio.count >= 4000, audio.allSatisfy({ $0.isFinite && abs($0) <= 2 }),
               audio.contains(where: { abs($0) > 0.003 }) else {
-            try reply(Response(error: intro == nil ? nil : "No voice detected. Check the microphone and try again."))
+            try reply(Response(error: intro == nil ? nil : "No voice detected. Check the selected audio source and try again."))
             continue
         }
         let length = Float(audio.count) / 16000

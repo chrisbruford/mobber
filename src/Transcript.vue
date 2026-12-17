@@ -2,13 +2,17 @@
 import { computed, nextTick, ref, toRef, watch } from 'vue';
 import { ArrowUp, AudioLines, Check, ChevronDown, FileText, Mic, Pause, Pencil, Play, ShieldCheck, Users, X } from '@lucide/vue';
 import { useAudio } from './audio';
+import { labels, type Mode, type Source } from './streams';
 import { assignSpeaker, nameVoice, numberedVoice, speakerName, timestamp, transcriptBlocks, type Session, type Turn } from './session';
 import type { Capture } from './board';
 
 const props = defineProps<{ session: Session; expanded: boolean }>();
 const emit = defineEmits<{ busy: [value: boolean]; capture: [value: Capture] }>();
-const { start, pause, recording, starting, pending, engine, levels, error, silent,
-  active, sampleSeconds, introError, cancelIntro } = useAudio(toRef(props, 'session'));
+const mode = ref<Mode>('mic');
+let confirmedMic = false;
+const introSource = ref<Source>('mic');
+const { start, pause, recording, starting, pending, engine, inputs, sources, error,
+  active, sampleSeconds, introError, cancel } = useAudio(toRef(props, 'session'));
 const busy = computed(() => recording.value || starting.value || !!pending.value);
 watch(busy, value => emit('busy', value));
 const introductions = ref<HTMLDialogElement>();
@@ -20,6 +24,7 @@ watch(() => recording.value ? (introOpen.value ? 'Introducing' : 'Recording') : 
   value => emit('capture', value), { immediate: true });
 function openIntroductions() {
   introName.value = '';
+  introSource.value = mode.value === 'call' ? 'call' : 'mic';
   introError.value = '';
   introOpen.value = true;
   introductions.value?.showModal();
@@ -27,7 +32,7 @@ function openIntroductions() {
 }
 function closeIntroductions() {
   if (pending.value) return;
-  if (busy.value) cancelIntro();
+  if (busy.value) cancel();
   introOpen.value = false;
   introductions.value?.close();
 }
@@ -89,8 +94,15 @@ function initial(name: string) {
 
 function capture() {
   if (recording.value) pause();
-  else if (props.session.seconds) void start();
+  else if (starting.value) cancel();
+  else if (mode.value === 'mic' && confirmedMic && props.session.seconds) void start('mic');
   else consent.value?.showModal();
+}
+
+function confirmRecording() {
+  consent.value?.close();
+  confirmedMic = mode.value === 'mic';
+  void start(mode.value);
 }
 
 function add() {
@@ -145,28 +157,44 @@ watch([() => props.session.turns.length, pending], async () => {
 <template>
   <div class="capture" :class="{ recording }">
     <div class="audio-row">
-      <button :disabled="starting" class="record" @click="capture">
-        <Pause v-if="recording"/><Mic v-else/>
-        {{ introOpen && recording ? 'Introducing' : recording ? 'Pause' : starting ? 'Connecting…' : session.seconds ? 'Resume' : 'Start recording' }}
+      <button class="record" @click="capture">
+        <Pause v-if="recording"/><AudioLines v-else-if="mode === 'call'"/><Mic v-else/>
+        {{ introOpen && recording ? 'Introducing' : recording ? 'Pause' : starting ? 'Cancel' : session.seconds ? 'Resume' : 'Start recording' }}
       </button>
-      <svg class="meter" viewBox="0 0 340 56" preserveAspectRatio="none" aria-hidden="true">
-        <line v-for="(level,i) in levels" :key="i" :x1="i*5+2" :x2="i*5+2"
-          :y1="26 - 24*level" :y2="30 + 24*level"/>
-      </svg>
-      <span class="clock">{{ timestamp(session.seconds) }}</span>
+      <select v-if="!recording && !starting" v-model="mode" aria-label="Recording source" class="source" @change="error = ''">
+        <option v-for="(name,key) in labels" :key="key" :value="key">{{ name }}</option>
+      </select>
+      <div v-else class="meters">
+        <div v-for="key in sources" :key="key">
+          {{ key === 'mic' ? 'Mic' : sources.length === 1 ? 'System · Mic off' : 'System' }}
+          <svg class="meter" viewBox="0 0 340 56" preserveAspectRatio="none" aria-hidden="true">
+            <line v-for="(level,i) in inputs[key].levels" :key="i" :x1="i*5+2" :x2="i*5+2"
+              :y1="26 - 24*level" :y2="30 + 24*level"/>
+          </svg>
+        </div>
+      </div>
+      <span v-if="recording || starting || session.seconds" class="clock">{{ timestamp(session.seconds) }}</span>
     </div>
     <div class="audio-info" role="status">
-      <span v-if="recording" class="live">Recording</span>
-      <span v-else-if="session.seconds">Paused</span>
+      <div class="capture-state">
+        <span class="live" :aria-hidden="!recording">Recording</span>
+        <span :aria-hidden="!starting || recording">Connecting…</span>
+        <span v-if="!recording && !starting">{{ session.seconds ? 'Paused' : 'Ready' }}</span>
+      </div>
       <span v-if="pending && !introOpen">Transcribing {{ pending > 1 ? '('+pending+')' : '…' }}</span>
-      <span v-else><ShieldCheck />{{ engine ? 'Local · ' + engine : 'Local transcription' }}</span>
+      <span v-else :title="engine || undefined"><ShieldCheck />Local transcription</span>
       <button class="introduce" :disabled="busy" @click="openIntroductions">
         <Users />{{ enrolled.length ? 'Speakers (' + enrolled.length + ')' : 'Introduce speakers' }}
       </button>
     </div>
   </div>
   <p v-if="error" role="alert">{{ error }}</p>
-  <p v-else-if="recording && silent" role="alert">No audio detected. Check your microphone and input level.</p>
+  <p v-if="recording && !introOpen && sources.includes('mic') && inputs.mic.silent >= 50" role="status" class="silence">No microphone signal. Check your input level.</p>
+  <p v-if="recording && !introOpen && sources.includes('call') && inputs.call.silent >= 50" role="status" class="silence">
+    System audio is quiet.
+    <template v-if="mode === 'call'">Your microphone is off. To include your voice, pause and select <strong>{{ labels.both }}</strong>.</template>
+    <template v-else>If you hear someone on the call, check your Mac’s system audio recording permission.</template>
+  </p>
   <slot />
   <section v-show="expanded" class="conversation" aria-label="Conversation">
     <div ref="list" class="feed">
@@ -175,8 +203,8 @@ watch([() => props.session.turns.length, pending], async () => {
           <div class="bubble left"><span></span><span></span><span></span></div>
           <div class="bubble right"><AudioLines /></div>
         </div>
-        <h3>{{ recording ? 'Listening to the room' : 'Capture the discussion' }}</h3>
-        <p>{{ recording ? 'Speech appears in short batches, usually within 20 seconds.' : 'Record the room or add notes below. You can edit the words and speaker names as you go.' }}</p>
+        <h3>{{ recording ? 'Listening for speech' : 'Capture the discussion' }}</h3>
+        <p>{{ recording ? 'Speech appears in short batches, usually within 20 seconds.' : 'Record the room, audio from your Mac or both. You can edit the words and speaker names as you go.' }}</p>
         <button v-if="!recording && !pending && !starting" class="text" @click="sample"><Play />Try a sample discussion</button>
       </div>
       <article v-for="(block,i) in blocks" :key="i" class="turn">
@@ -192,7 +220,7 @@ watch([() => props.session.turns.length, pending], async () => {
             {{ block.name }}<ChevronDown aria-hidden="true" />
           </button>
           <strong v-else>{{ block.name }}</strong>
-          <time>{{ timestamp(block.time) }}</time>
+          <time>{{ timestamp(block.time) }}<template v-if="block.turns[0]?.call"> · System audio</template></time>
           <p>{{ block.text }}</p>
         </div>
         <button class="icon" :aria-label="'Edit entry ' + (i+1)" @click="editBlock(block.turns)"><Pencil /></button>
@@ -208,11 +236,18 @@ watch([() => props.session.turns.length, pending], async () => {
       <h2 id="intro-title">Introduce speakers</h2>
       <button class="icon" aria-label="Close introductions" :disabled="!!pending" @click="closeIntroductions"><X /></button>
     </div>
-    <p>Ask each person to speak alone from their seat for about 10 seconds. Check they agree first.</p>
+    <p>Check everyone agrees. Mobber doesn’t notify the call. Ask each person to speak alone for about 10 seconds.</p>
     <div class="roster" v-if="enrolled.length" role="status">
       <span v-for="(name,i) in enrolled" :key="i"><Check />{{ name }}</span>
     </div>
-    <form @submit.prevent="!busy && introName.trim() && start(introName.trim())">
+    <form @submit.prevent="!busy && introName.trim() && start(introSource, introName.trim())">
+      <label>Audio source
+        <select v-model="introSource" :disabled="busy" class="source">
+          <option value="mic">Microphone</option>
+          <option value="call">System audio (remote speaker)</option>
+        </select>
+      </label>
+      <p v-if="introSource === 'call'">Ask the remote speaker to talk. This samples sound from all apps on your Mac, including notifications. To introduce yourself, choose Microphone.</p>
       <label>Speaker name
         <input ref="participant" v-model="introName" :disabled="busy" maxlength="80" autocomplete="off" placeholder="Use a distinct name for each person" required>
       </label>
@@ -220,25 +255,28 @@ watch([() => props.session.turns.length, pending], async () => {
       <template v-if="recording">
         <div class="row"><strong>Recording introduction</strong>{{ Math.ceil(10 - sampleSeconds) }}s left</div>
         <progress aria-label="Introduction progress" :value="sampleSeconds" max="10"></progress>
-        <p v-if="silent" role="alert">No audio detected. Check your microphone.</p>
+        <p v-if="inputs[introSource].silent >= 50" role="alert">No audio detected from {{ labels[introSource] }}.</p>
       </template>
       <p v-if="introError" role="alert">{{ introError }}</p>
       <div class="row">
         <button type="button" class="plain" :disabled="!!pending" @click="closeIntroductions">{{ busy ? 'Cancel' : 'Done' }}</button>
         <button type="button" v-if="recording" class="primary" :disabled="sampleSeconds < 5" @click="pause">Finish sample</button>
         <button v-else class="primary" :disabled="busy || !introName.trim()">
-          <Mic />{{ pending ? 'Checking voice…' : starting ? 'Connecting…' : enrolled.includes(introName.trim()) ? 'Record again' : 'Record introduction' }}
+          <AudioLines v-if="introSource === 'call'"/><Mic v-else/>{{ pending ? 'Checking voice…' : starting ? 'Connecting…' : enrolled.includes(introName.trim()) ? 'Record again' : 'Record introduction' }}
         </button>
       </div>
     </form>
     <p class="privacy">Mobber keeps a voice reference in memory for this session and discards the audio on this Mac. The introduction stays out of the transcript and Claude checkpoints.</p>
   </dialog>
   <dialog ref="consent" aria-labelledby="capture-title">
-    <h2 id="capture-title">Ready to record?</h2>
-    <p>Check everyone agrees. Audio is processed on this Mac and discarded after transcription. Transcript text stays in this browser until you send it to Claude.</p>
+    <h2 id="capture-title">Record {{ labels[mode] }}?</h2>
+    <p v-if="mode === 'call'"><strong>Your microphone stays off.</strong> To include your voice, choose <strong>{{ labels.both }}</strong>.</p>
+    <p v-if="mode !== 'mic'">Mobber captures audio from <strong>all apps on this Mac</strong>, including notifications and other calls. It doesn’t notify participants. Pause Mobber when the meeting ends.</p>
+    <p v-if="mode === 'both'"><strong>Muting your call leaves Mobber’s microphone on.</strong> Headphones help prevent echo.</p>
+    <p>Ask everyone first. Mobber processes audio on this Mac and discards it after transcription. Text stays in this browser until you send it to Claude.</p>
     <div class="row">
       <button class="plain" @click="consent?.close()">Cancel</button>
-      <button class="primary" @click="consent?.close(); start()"><Mic />Start microphone</button>
+      <button class="primary" @click="confirmRecording"><AudioLines v-if="mode === 'call'"/><Mic v-else/>{{ mode === 'mic' ? 'Start microphone' : 'Start recording' }}</button>
     </div>
   </dialog>
   <dialog ref="picker" aria-labelledby="speaker-title" @close="passage = undefined">

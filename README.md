@@ -51,7 +51,26 @@ pnpm speech && pnpm start
 
 Setup builds the Swift worker, then downloads and verifies Cohere Transcribe 2 2B and Nemotron 3 fast32 in `.mobber/models/` (about 4.3 GB). Whisper small.en and SpeakerKit use the Hugging Face cache under Documents. Allow Terminal access to Documents if macOS asks. Both model pairs should report that they are ready before the server starts. Repeat `pnpm speech` after changes to the speech worker.
 
-**Check the microphone.** Open Mobber, choose **Sessions → New session**, then **Start recording → Start microphone**. Allow Chrome to use the microphone. Speak a sentence and select **Pause**. The level meter should move while you speak. Once the clip finishes processing, you should see your words and the model names. The first clip can take longer while the models load.
+**Check the microphone.** Open Mobber, choose **Sessions → New session**, then **Start recording → Start microphone**. Allow Chrome to use the microphone. Speak a sentence and select **Pause**. The level meter should move while you speak. Once the clip finishes processing, you should see your words. Hover over **Local transcription** to see the model names. The first clip can take longer while the models load.
+
+#### System audio on macOS (experimental)
+
+On macOS 14.2 or newer, stop your server after speech setup and run `pnpm call && pnpm start`. Repeat this after updating the native helper in `speech/CallAudio/`. Microphone-only recording works without the helper.
+
+Mobber uses a [private Core Audio tap](https://developer.apple.com/documentation/coreaudio/catapdescription) to hear playback from **all apps on the Mac**, including notifications, other tabs and unrelated calls. No app selection is needed. Mobber cannot tell when a call ends and does not notify participants. Get everyone’s agreement, silence notifications and pause other media before you begin.
+
+| Recording source | What it captures |
+| --- | --- |
+| **Microphone** (default) | You and the room, including any sounds reaching the microphone. |
+| **Mic + system audio** | The microphone and Mac playback on separate tracks. Use this for both sides of a Slack Huddle, Teams meeting or browser call. Muting yourself in the meeting leaves Mobber’s microphone on. |
+| **System audio** | Mac playback only. Use when your voice is already coming through a separate meeting-room device, or when only listening. |
+
+1. Put on headphones for the first test. Choose the recording source beside **Start recording**. If you use **Introduce speakers**, choose **Microphone** for yourself and **System audio** for someone on the call. Mobber infers speakers from their voices without accessing a meeting roster.
+2. Select **Start recording** and confirm the sources. Allow system audio recording for the app running Mobber if macOS asks. If playback is audible but the System meter stays flat, check **System Settings → Privacy & Security → Screen & System Audio Recording** for that app. Restart it if prompted.
+3. In combined mode, speak in turn and then briefly interrupt each other. Look for two meters, a single session clock and a **System audio** label beside the other person’s words. Playback from all apps shares one track, so simultaneous remote voices can still overlap.
+4. Choose **Pause** in Mobber when finished, even after leaving the call. Wait for the last transcript batch. To check speakerphone echo, repeat without headphones and look for a repeated sentence when only the remote person speaks.
+
+See [the capture test results](reports/Call%20audio.md) for what has been verified with synthetic audio.
 
 ### 4. Enable Claude checkpoints (optional)
 
@@ -79,7 +98,7 @@ In a new session, select **Try a sample discussion → Checkpoint → Preview te
 
 ### Using Whisper
 
-The transcript shows the models used for the latest clip. [Cohere and Nemotron](reports/Local%20speech%20experiments.md) run locally by default. If the pair cannot load, the worker uses Whisper small.en and SpeakerKit. If Cohere fails to decode a clip or reaches its token limit, Whisper retries that clip with the same Nemotron speaker history.
+Hover over **Local transcription** to see the models used for the latest clip. [Cohere and Nemotron](reports/Local%20speech%20experiments.md) run locally by default. If the pair cannot load, the worker uses Whisper small.en and SpeakerKit. If Cohere fails to decode a clip or reaches its token limit, Whisper retries that clip with the same Nemotron speaker history.
 
 To skip the larger downloads on a fresh Mac, use the [original speech pipeline](BENCHMARK.md) for setup and startup. Keep the override on subsequent starts.
 
@@ -105,7 +124,7 @@ The left side of the laptop shows the board. Use the pencil beside **Discussing 
 1. Use **Sessions → New session** for the meeting. Edit the title, set a discussion topic and capture the problem or constraints you already know.
 2. Select **Share live board** and move the new window onto the second screen.
 3. Get agreement to record and check your team's policy on sharing design text. While paused, select **Introduce speakers**. Enter a distinct name, select **Record introduction** and have that person speak alone from their seat for about ten seconds. Wait for the tick, then repeat for each participant. Pick **Done**. The introductions are optional.
-4. Start recording. Watch the level meter. Entries arrive in batches of about 10–18 seconds plus processing time. **Pause** releases the mic and processes the last clip locally. Wait for pending clips before a checkpoint. You can also type or paste notes below the transcript.
+4. Start recording. Watch the level meter. Entries arrive in batches of about 10–18 seconds plus processing time. **Pause** releases the selected inputs and processes the last clips locally. Wait for pending clips before a checkpoint. You can also type or paste notes below the transcript.
 5. At a natural pause, select **Checkpoint** to recap changes and surface the next question. Or choose **Ask Claude** to explore a question in your own words, with shortcuts for **Summarise**, **Challenge**, **Prototype** and **Draft ADR**. You can use either independently. A prototype is a code example for review. Mobber cannot run it.
 6. Use **Preview text** to inspect the request. Only **Send to Claude** sends the context to Anthropic. Review proposed edits before applying them. **Record decision → Approve decision** adds what the team agreed to the decision log.
 
@@ -150,7 +169,7 @@ Nemotron tracks up to eight voices across clips, including after **Pause** and *
 
 ## Local data and limitations
 
-- The server listens on loopback. Microphone samples go to a local Swift process. Mobber does not save raw recordings. Speaker history and voice references stay in process memory until another session supplies audio or the process exits. After that, repeat introductions. Names and existing transcripts remain in browser storage.
+- The server listens on loopback. Microphone and system audio samples go to a local Swift process. Mobber does not save raw recordings. Speaker history and voice references stay in process memory until another session supplies audio or the process exits. After that, repeat introductions. Names and existing transcripts remain in browser storage.
 - Attribution is an estimate. A close match between two names can appear as **Unknown**. Short turns, similar voices, overlapping speech and changes of microphone position can still cause mistakes.
 - This POC uses English speech and the browser's default microphone. Rehearse with two people in the actual room. Check names and technical terms. Speech can be missed at clip boundaries. Unsaved audio is lost if the tab closes or processing fails.
 - Sessions, design versions, pending reviews and Claude session IDs use this browser's local storage. Space is limited. Export before clearing site data or if you see a save warning. Claude Code stores its own conversation history. Checkpoints and questions send text to Anthropic and count against the signed-in account's usage. Claude runs only on request.
@@ -168,3 +187,5 @@ For an optional browser walkthrough, install [agent-browser](https://github.com/
 See [Working on Mobber](AGENTS.md) for testing guidance and the shared project skills.
 
 After speech setup, `pnpm test:speech` uses macOS voices Samantha and Daniel plus ffmpeg to check that names stick across different clip lengths, speaker changes and interrupted sentences. It also checks sample rejection, ambiguous voices and session isolation. Run `MOBBER_WHISPER_MODEL=small.en pnpm test:speech` to check the fallback. Neither speech test records the room.
+
+For a hardware check, run `pnpm test:call` after speech setup. This verifies the production configuration without opening a system-wide recording. A separate test tap mixes two quiet, generated sounds, checks for both tones and sends the synthetic speech to the local worker. If macOS permission takes longer than playback, approve access and rerun the check. Use [the system audio rehearsal](#system-audio-on-macos-experimental) to validate your actual meeting setup.

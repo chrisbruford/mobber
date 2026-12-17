@@ -6,11 +6,13 @@
   "engines": { "node": ">=24" },
   "packageManager": "pnpm@10.34.9",
   "scripts": {
+    "call": "mkdir -p .mobber && swiftc -O speech/CallAudio/AudioTap.swift speech/CallAudio/main.swift -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker speech/CallAudio/Info.plist -o .mobber/MobberSystemAudio",
     "speech": "swift build --package-path speech -c release && python3 speech/fetch.py && speech/.build/release/MobberSpeech --setup",
     "build": "vue-tsc --noEmit && vite build",
     "start": "pnpm build && node server.ts",
     "test": "node --test test/*.test.ts",
     "test:design": "vite build --outDir .mobber/ui && node test/design.check.ts",
+    "test:call": "node test/call.check.ts",
     "test:speech": "node test/speech.check.ts"
   },
   "dependencies": {

@@ -10,7 +10,7 @@ export const actions = {
 };
 
 export type Action = keyof typeof actions;
-export interface Turn { speaker: string; text: string; time: number; sent?: string }
+export interface Turn { speaker: string; text: string; time: number; call?: boolean; sent?: string }
 export interface Review {
   action: Action;
   focus: string;
@@ -82,7 +82,7 @@ export function transcriptBlocks(s: Session) {
   for (const turn of s.turns) {
     const name = speakerName(s, turn);
     const last = blocks.at(-1);
-    if (last?.name === name && name !== 'Note' && name !== 'Unknown') {
+    if (last?.name === name && !!last.turns[0]?.call === !!turn.call && name !== 'Note' && name !== 'Unknown') {
       last.turns.push(turn);
       last.text += ' ' + turn.text;
     } else {
