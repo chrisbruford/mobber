@@ -94,9 +94,7 @@ dialog .node { padding-block: .5em }
 .desk .feed { padding-inline: 18px }
 .desk .turn { gap: 9px; padding-top: 16px }
 .desk .words p { font-size: 15px }
-.desk .metadata { gap: 5px; flex-wrap: nowrap }
 .desk .metadata button { white-space: nowrap }
-.desk .metadata select { text-overflow: ellipsis }
 .desk .result { min-height: 55px }
 .desk .stack { overflow-y: auto }
 .desk .stack > :not(.result) { flex-shrink: 0 }

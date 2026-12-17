@@ -27,7 +27,7 @@ button:hover:enabled { background: #edf0fa }
 :focus-visible { outline: 3px solid #8075ef; outline-offset: 2px }
 button svg, .audio-info svg, .turn svg, .approval svg, h2 svg { width: 18px; height: 18px; stroke-width: 1.85; flex-shrink: 0 }
 small, time, .metadata, .saved { color: var(--muted); font-size: 13px; font-weight: 430 }
-input:not([type=checkbox]), textarea {
+input:not([type=checkbox], [type=radio]), textarea {
   display: block; width: 100%; background: white; border-radius: 10px;
   padding: 12px 13px; border: 1px solid #d9ddea; resize: vertical;
   line-height: 1.5; margin-top: 8px; font-weight: 400; font-size: 15px;
