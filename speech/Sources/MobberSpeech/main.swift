@@ -14,6 +14,7 @@ struct Response: Encodable {
     var error: String?
     var warning: String?
     var engine: String?
+    var residentBytes: UInt64?
 }
 
 func reply(_ response: Response) throws {
@@ -187,6 +188,11 @@ func run() async throws {
                 result = Response(turns: transcript.original, warning: "Speaker detection failed for this clip.")
             }
             result.engine = engine
+            var task = proc_taskinfo()
+            let size = Int32(MemoryLayout.size(ofValue: task))
+            if proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &task, size) == size {
+                result.residentBytes = task.pti_resident_size
+            }
             try reply(result)
         } catch {
             try reply(Response(error: "Could not transcribe this clip."))

@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, toRef, watch } from 'vue';
 import { ArrowUp, AudioLines, Check, ChevronDown, FileText, Mic, Pause, Pencil, Play, ShieldCheck, Users, X } from '@lucide/vue';
 import { useAudio } from './audio';
+import SpeechStats from './SpeechStats.vue';
 import { labels, type Mode, type Source } from './streams';
 import { assignSpeaker, nameVoice, numberedVoice, speakerName, timestamp, transcriptBlocks, type Session, type Turn } from './session';
 import type { Capture } from './board';
@@ -11,7 +12,7 @@ const emit = defineEmits<{ busy: [value: boolean]; capture: [value: Capture] }>(
 const mode = ref<Mode>('mic');
 let confirmedMic = false;
 const introSource = ref<Source>('mic');
-const { start, pause, recording, starting, pending, engine, inputs, sources, error,
+const { start, pause, recording, starting, pending, engine, residentBytes, batches, inputs, sources, error,
   active, sampleSeconds, introError, cancel } = useAudio(toRef(props, 'session'));
 const busy = computed(() => recording.value || starting.value || !!pending.value);
 watch(busy, value => emit('busy', value));
@@ -155,6 +156,7 @@ watch([() => props.session.turns.length, pending], async () => {
 </script>
 
 <template>
+  <SpeechStats :batches :engine :resident-bytes :pending="introOpen ? 0 : pending" :seconds="session.seconds" />
   <div class="capture" :class="{ recording }">
     <div class="audio-row">
       <button class="record" @click="capture">

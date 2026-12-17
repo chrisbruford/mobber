@@ -51,7 +51,7 @@ button.primary:hover:enabled { background: #3526b5 }
 .brand { font-size: 23px; font-weight: 730; letter-spacing: -.95px; gap: 10px }
 .brand img { width: 35px }
 .bar .brand { padding-right: 24px; margin-right: 2px; border-right: 1px solid var(--line) }
-.workspace { margin: auto; width: min(95%, 1580px); padding-bottom: 28px }
+.workspace { margin: auto; width: min(95%, 1580px); padding-bottom: 58px }
 .title { height: 78px; justify-content: space-between }
 .title input:not([type=checkbox]) {
   font-size: clamp(24px, 2.2vw, 33px); font-weight: 660; letter-spacing: -.95px;
@@ -61,7 +61,7 @@ button.primary:hover:enabled { background: #3526b5 }
 .title input:hover, .title input:focus { background: white; border-color: var(--line) }
 .saved { display: inline-flex; align-items: center; gap: 8px }
 .saved i, .live::before { content: ''; display: inline-block; width: 7px; height: 7px; background: #16806b; border-radius: 50% }
-.columns { align-items: stretch; gap: 24px; height: max(618px, 100dvh - 176px) }
+.columns { align-items: stretch; gap: 24px; height: max(588px, 100dvh - 206px) }
 .panel {
   display: flex; flex-direction: column; min-width: 0;
   background: white; border: 1px solid var(--line); border-radius: 18px;
@@ -204,8 +204,7 @@ dialog > * + *, dialog form > * + * { margin-top: 18px }
 @media (min-width: 901px) and (max-height: 800px) {
   .bar { height: 58px }
   .title { height: 64px }
-  .columns { height: max(540px, 100dvh - 140px) }
-  .workspace { padding-bottom: 16px }
+  .columns { height: max(510px, 100dvh - 180px) }
   .capture { padding-block: 12px }
   .audio-row { margin-block: 12px }
   .task, .stack { padding-block: 16px; gap: 12px }

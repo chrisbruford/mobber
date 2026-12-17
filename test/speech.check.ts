@@ -13,7 +13,7 @@ function say(voice: string, text: string, rate = 172) {
 function clip(audio: Buffer, id = '', session = 'meeting') {
   return [session, id, audio.toString('base64')].filter(Boolean).join(' ') + '\n';
 }
-interface Result { turns: { text: string; speaker?: string; start: number }[]; introduced?: string; error?: string; engine?: string }
+interface Result { turns: { text: string; speaker?: string; start: number }[]; introduced?: string; error?: string; engine?: string; residentBytes?: number }
 function ids(result: Result) { return [...new Set(result.turns.map(t => t.speaker))]; }
 function silence(seconds: number) { return Buffer.alloc(seconds * 64000); }
 function filter(audio: Buffer, effect: string) {
@@ -68,7 +68,9 @@ try {
   const results: Result[] = output.trim().split('\n').map(line => JSON.parse(line));
   const engine = process.env.MOBBER_WHISPER_MODEL ? 'Whisper + SpeakerKit' : 'Cohere 2B + Nemotron';
   for (const result of results) {
-    if (result.turns.length) assert.equal(result.engine, engine, 'check that setup has loaded both requested models');
+    if (!result.turns.length) continue;
+    assert.equal(result.engine, engine, 'check that setup has loaded both requested models');
+    assert.ok(result.residentBytes && result.residentBytes > 0, 'report the speech process resident memory in bytes');
   }
   const [first, second, longer, quiet, introA, introB, silent, short, mixed, one, two, pair,
     discussionClip, cutOff, changedA, changedB, replacement, tied, other,

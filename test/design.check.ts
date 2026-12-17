@@ -65,8 +65,9 @@ const server = await preview({
       }
       const frame = Buffer.from(new Float32Array(1600).fill(0.1).buffer);
       if (captures === 3) {
-        // Flush a clip while still recording, then keep the silent stream open.
-        res.write(Buffer.concat([frame, frame, frame, Buffer.alloc(97 * frame.length)]));
+        // Hold the first batch while a second queues, then keep the silent stream open.
+        const batch = Buffer.concat([frame, frame, frame, Buffer.alloc(97 * frame.length)]);
+        res.write(Buffer.concat([batch, batch]));
         const quiet = setInterval(() => res.write(Buffer.alloc(frame.length)), 100);
         res.on('close', () => clearInterval(quiet));
         return;
@@ -81,7 +82,7 @@ const server = await preview({
       clips.push(source);
       if (captures === 3) await finishClip.promise;
       const turn = source === 'call' ? { text: 'Remote first.', start: 0.1 } : { text: 'Local second.', start: 0.2 };
-      res.end(JSON.stringify({ turns: [turn], engine: 'Cohere 2B + Nemotron' }));
+      res.end(JSON.stringify({ turns: [turn], engine: 'Cohere 2B + Nemotron', residentBytes: 4 * 2 ** 30 }));
     });
     middlewares.use('/checkpoint', async (req, res) => {
       let body = '';
@@ -179,7 +180,7 @@ try {
   await browser('set', 'viewport', '1280', '720');
   await browser('wait', '--text', 'Event bus');
   assert.match(await browser('get', 'text', '.board'), /How does Billing recover/);
-  assert.doesNotMatch(await browser('get', 'text', 'body'), /Asha|Tom|Mina|Start recording/);
+  assert.doesNotMatch(await browser('get', 'text', 'body'), /Asha|Tom|Mina|Start recording|Geeks|Speech diagnostics/);
   assert.equal((await browser('eval', 'document.querySelectorAll("button, input, textarea").length')).trim(), '0');
   await scene('06-projector');
   await browser('tab', 't1');
@@ -247,6 +248,26 @@ try {
       return output.stream;
     }`);
     await browser('set', 'viewport', '1024', '768');
+    const stats = () => browser('get', 'text', '#speech-stats');
+    const geeks = 'button[aria-label="Geeks"]';
+    const checkCorner = async () => {
+      assert.equal((await browser('eval', `(() => {
+        const button = document.querySelector('${geeks}').getBoundingClientRect();
+        const panel = document.querySelector('#speech-stats').getBoundingClientRect();
+        const capture = document.querySelector('.capture').getBoundingClientRect();
+        return button.right >= innerWidth - 30 && button.bottom >= innerHeight - 20 &&
+          button.top >= document.querySelector('.desk-actions').getBoundingClientRect().bottom &&
+          (innerWidth <= 900 || panel.top >= capture.bottom) &&
+          panel.left >= 0 && panel.top >= 0 && panel.right === button.right && panel.bottom < button.top;
+      })()`)).trim(), 'true', 'Geeks should float clear of the actions with diagnostics above it');
+    };
+    await browser('focus', geeks);
+    await browser('press', 'Enter');
+    await browser('wait', '--text', 'Waiting for a completed speech batch');
+    await checkCorner();
+    assert.match(await stats(), /0 batches/);
+    await browser('press', 'Escape');
+    assert.equal((await browser('get', 'count', '#speech-stats:popover-open')).trim(), '0');
     assert.equal((await browser('get', 'value', '.capture select')).trim(), 'mic');
     assert.match(await browser('get', 'text', '.capture select'), /Microphone[\s\S]*Mic \+ system audio[\s\S]*System audio/);
     await browser('select', '.capture select', 'both');
@@ -269,6 +290,16 @@ try {
     await browser('wait', '--text', 'Local second.');
     assert.deepEqual(clips, ['mic', 'call']);
     assert.match(await browser('get', 'text', '.feed'), /System audio[\s\S]*Remote first\.[\s\S]*Local second\./);
+    await click('Geeks');
+    await browser('wait', '--text', '4.00 GiB');
+    await browser('set', 'viewport', '1280', '720');
+    await checkCorner();
+    await browser('set', 'viewport', '390', '620');
+    await browser('eval', 'scrollTo(0, document.body.scrollHeight)');
+    await checkCorner();
+    assert.match(await stats(), /0 pending.*Cohere 2B \+ Nemotron.*1 batch\b/s, 'simultaneous sources share a batch');
+    assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.sessions.v1")'), /residentBytes|processing|Nemotron/);
+    await click('Close diagnostics');
     await browser('set', 'viewport', '1500', '860');
     await browser('select', '.capture select', 'call');
     await browser('eval', 'navigator.mediaDevices.getUserMedia = () => { throw Error("Unexpected microphone") }');
@@ -283,8 +314,14 @@ try {
       return [button.x, button.y, document.querySelector('.capture').offsetHeight];
     })()`);
     const pendingLayout = await layout();
+    await click('Geeks');
+    await browser('wait', '--text', '2 pending');
+    assert.equal(await layout(), pendingLayout, 'opening diagnostics must leave the recording controls in place');
     finishClip.resolve();
-    await browser('wait', '--fn', 'document.querySelectorAll(".turn").length === 3');
+    await browser('wait', '--fn', 'document.querySelectorAll(".turn").length === 4');
+    assert.match(await stats(), /0 pending.*10\.00 s.*3 batches.*Queue depth.*Peak 1/s);
+    assert.ok(parseFloat(await browser('get', 'text', '#speech-stats dl > div:nth-child(3) dd')) > 0, 'the second batch waited in the queue');
+    await click('Geeks');
     assert.equal(await layout(), pendingLayout, 'finishing a clip must not move the speaker button or transcript');
     assert.doesNotMatch(await browser('get', 'text', '.audio-info'), /Cohere 2B/);
     assert.match(await browser('get', 'attr', '.audio-info [title]', 'title'), /Cohere 2B \+ Nemotron/);
@@ -293,7 +330,7 @@ try {
     await click('Pause');
     await browser('wait', '--text', 'Paused');
     assert.equal(await statusX(), recordingX, 'pausing must not shift the local transcription label');
-    assert.deepEqual(clips, ['mic', 'call', 'call']);
+    assert.deepEqual(clips, ['mic', 'call', 'call', 'call']);
     await click('Introduce speakers');
     assert.equal((await browser('get', 'value', 'dialog[open] select')).trim(), 'call');
     assert.match(await browser('get', 'text', 'dialog[open]'), /all apps/);
@@ -303,6 +340,13 @@ try {
     assert.equal(clips.at(-1), 'intro call');
     await click('Done');
     assert.doesNotMatch(await browser('get', 'text', '.feed'), /Avery/);
+    await click('Geeks');
+    await browser('wait', '--text', '3 batches');
+    await click('Switch or start a session');
+    await click('New session');
+    await click('Geeks');
+    await browser('wait', '--text', '0 batches');
+    assert.doesNotMatch(await stats(), /Nemotron|GiB/);
   }
   console.log('Checkpoint, review, retry, session isolation, room board, projector privacy and Ask Claude passed.');
 } finally {
