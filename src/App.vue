@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { ChevronDown, Download, Monitor, MonitorOff, Plus, X } from '@lucide/vue';
 import Transcript from './Transcript.vue';
 import Desk from './Desk.vue';
+import { exportDesign } from './design';
 import { exportNotes, newSession, type Session, type Slide } from './session';
 
 const key = 'mobber.sessions.v1';
@@ -49,11 +50,12 @@ function switchTo(index?: number) {
   sessions.value.unshift(selected);
   dialog.value?.close();
 }
-function download() {
-  const file = new Blob([exportNotes(session.value)], { type: 'text/markdown' });
+function download(designOnly = false) {
+  const text = designOnly ? exportDesign(session.value) : exportNotes(session.value);
+  const file = new Blob([text], { type: 'text/markdown' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(file);
-  link.download = (session.value.title || 'Mobber') + '.md';
+  link.download = (session.value.title || 'Mobber') + (designOnly ? ' - design.md' : '.md');
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
@@ -67,7 +69,7 @@ window.addEventListener('beforeunload', event => {
     <div class="brand"><img src="/mark.svg" alt="">Mobber</div>
     <button class="plain" aria-label="Switch or start a session" @click="dialog?.showModal()">Sessions<ChevronDown /></button>
     <div class="spacer"></div>
-    <button class="plain" aria-label="Export Markdown" title="Export Markdown" @click="download"><Download /><span>Export</span></button>
+    <button class="plain" aria-label="Export Markdown" title="Export Markdown" @click="download()"><Download /><span>Export</span></button>
     <button v-if="presenting" class="plain" @click="clearRoom"><MonitorOff />Clear screen</button>
     <button class="dark" @click="openRoom"><Monitor />Projector</button>
   </header>
@@ -79,7 +81,7 @@ window.addEventListener('beforeunload', event => {
     </div>
     <div class="columns">
       <Transcript :key="'mic'+session.id" :session @busy="audioBusy = $event"/>
-      <Desk :key="'desk'+session.id" :session @busy="reviewing = $event" @show="show"/>
+      <Desk :key="'desk'+session.id" :session @busy="reviewing = $event" @show="show" @download="download(true)"/>
     </div>
   </main>
   <dialog ref="dialog" aria-label="Sessions">

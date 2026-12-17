@@ -1,6 +1,6 @@
 # Mobber
 
-Mobber helps an engineering team run a design session from one laptop. It transcribes the discussion locally, tracks speakers and lets an operator send checkpoints to Claude. A separate projector window shows only what the operator shares.
+Mobber helps an engineering team run a design session from one laptop. It transcribes the discussion locally, tracks speakers and keeps a [living design document](#living-design-document). At checkpoints, Claude can suggest edits for the operator to review. A separate projector window shows only what the operator shares.
 
 ## Quick start
 
@@ -27,7 +27,7 @@ pnpm start
 
 Wait for `Mobber ready at http://127.0.0.1:4317`. Leave Terminal running and open [http://127.0.0.1:4317/](http://127.0.0.1:4317/) in Chrome on the same laptop. Use one operator tab.
 
-Select **Try a sample discussion**. You should see a transcript with three speakers. Choose **Summarise → Preview text** to inspect a checkpoint locally. Only **Send to Claude** sends it to Anthropic.
+Select **Try a sample discussion**. You should see a transcript with three speakers. Try **Design → Add item** to capture a requirement by hand. Choose **Checkpoint → Summarise → Preview text** to inspect a checkpoint locally. Only **Send to Claude** sends it to Anthropic.
 
 Press **Control+C** in Terminal to stop the server. To start it again, run `pnpm start` from the `mobber` folder. Run all remaining commands from that folder too.
 
@@ -62,7 +62,7 @@ claude auth status --text
 pnpm start
 ```
 
-In a new session, select **Try a sample discussion → Summarise → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply should appear in the operator window. Mobber uses the signed-in subscription and requires no API key.
+In a new session, select **Try a sample discussion → Summarise → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply and any proposed design changes appear in the operator window. Mobber uses the signed-in subscription and requires no API key. Use a recent Claude Code release with structured output support. We tested with 2.1.350.
 
 ## Troubleshooting
 
@@ -94,8 +94,33 @@ The experimental `medium.en` override works the same way and needs its own setup
 2. Select **Projector** and move the new window onto the second screen. Only content you explicitly show appears there. **Clear screen** returns it to standby.
 3. Get agreement to record and check your team's policy on sharing design text. While paused, select **Introduce speakers**. Enter a distinct name, select **Record introduction** and have that person speak alone from their seat for about ten seconds. Wait for the tick, then repeat for each participant. Pick **Done**. The introductions are optional.
 4. Start recording. Watch the level meter. Entries arrive in batches of about 10–18 seconds plus processing time. **Pause** releases the mic and processes the last clip locally. Wait for pending clips before a checkpoint. You can also type or paste notes below the transcript.
-5. Choose a checkpoint, optionally give it a focus and select **Preview text**. **Send to Claude** streams the reply to the operator. Follow-ups reuse the Claude session and send new or corrected lines, the title, approved decisions and task. If resumption fails, start a fresh conversation with the full transcript. A prototype is a code example for review. Mobber cannot run it.
-6. Review the output. **Show on projector** shares it as a proposal. **Record decision** lets you enter what the team agreed. Approval is separate from projection. **Export** downloads the transcript, reviews and accepted decisions as Markdown.
+5. Choose a checkpoint, optionally give it a focus and select **Preview text**. **Send to Claude** streams the reply to the operator. A prototype is a code example for review. Mobber cannot run it.
+6. Review any proposed design changes. Use **Show on projector** when you want the room to see the answer or the working design. **Record decision → Approve decision** adds what the team agreed to the decision log.
+
+## Living design document
+
+Each session has one working document. Use **Design → Add item** to capture the problem, requirements, constraints, proposed architecture, assumptions, open questions and risks. Use the pencil to edit an item, move it to another section or remove it. All of this works without Claude.
+
+### Try two checkpoints
+
+1. Start a sample discussion and send **Summarise**. If Claude proposes changes, open **Review design changes**. Expand a transcript reference to check the speaker, time and wording. A reference points to the current transcript and can still be a poor match.
+2. Edit the wording, leave the points you want checked and select **Apply**. That creates one version and dismisses unchecked suggestions. Close the review to defer it. Your draft and selections stay available from **Design** and **History**, even after reloading.
+3. Add a note to the transcript, for example “We can only keep seven days of events. Use snapshots for longer outages.” Send **Challenge**. If you kept the original 30-day proposal, look for a revision showing the old and new wording. Responses vary. A checkpoint can also return just an answer.
+4. Open **Design → Version** to inspect changes or restore an earlier version. Restoring adds a new version, so you can reverse it. Approved decisions stay in the decision log throughout. Applying an edit or sharing a design never approves a decision.
+
+If you correct a cited line or change an item that a suggestion would replace or remove, Mobber blocks that suggestion. Review the remaining changes or ask for a new checkpoint. Corrections leave previously accepted text alone. Check its sources and edit it if needed.
+
+### What travels with the document
+
+Every checkpoint includes the title, current working design, approved decisions, task and focus. **Preview text** shows the outgoing text. The number beside it counts transcript lines, so a zero can still send the whole design. After the first reply you can choose how to continue.
+
+| Conversation | Transcript sent |
+| --- | --- |
+| Continue with Claude | New or corrected lines. Claude can still see earlier answers and proposals in this conversation. |
+| New · Design + new or edited lines | Start fresh with only new or corrected lines. Available once the design has a version. Useful when a long conversation has drifted. |
+| New · Full transcript | Start fresh with every line, for example after a failed resume or when you need to revisit the original evidence. |
+
+**Show on projector** in Design shares a snapshot of the current document and approved decisions. Share again to refresh it. The download icon beside **Design document** exports those same contents as Markdown. **Export** in the top bar also includes the transcript, checkpoint actions, focus text and answers. Neither file contains the revision history or the pending edit list.
 
 ## Speaker names
 
@@ -116,7 +141,7 @@ Nemotron tracks up to eight voices across clips, including after **Pause** and *
 - The server listens on loopback. Microphone samples go to a local Swift process. Mobber does not save raw recordings. Speaker history and voice references stay in process memory until another session supplies audio or the process exits. After that, repeat introductions. Names and existing transcripts remain in browser storage.
 - Attribution is an estimate. A close match between two names can appear as **Unknown**. Short turns, similar voices, overlapping speech and changes of microphone position can still cause mistakes.
 - This POC uses English speech and the browser's default microphone. Rehearse with two people in the actual room. Check names and technical terms. Speech can be missed at clip boundaries. Unsaved audio is lost if the tab closes or processing fails.
-- Session text and Claude session IDs stay in this browser's local storage. Export before clearing site data. Claude Code stores its own conversation history. Checkpoints send text to Anthropic and count against the signed-in account's usage. Claude runs only when the operator sends a checkpoint.
+- Sessions, design versions, pending reviews and Claude session IDs use this browser's local storage. Space is limited. Export before clearing site data or if you see a save warning. Claude Code stores its own conversation history. Checkpoints send text to Anthropic and count against the signed-in account's usage. Claude runs only when the operator sends a checkpoint.
 - Vue 3 and TypeScript render the operator and projector views. The local Node server runs the speech worker and the installed Claude CLI with tools disabled. [Conversation branching](conversation-branching.md) is future work.
 
 ## Checks

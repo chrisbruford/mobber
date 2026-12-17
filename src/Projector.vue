@@ -22,7 +22,7 @@ window.addEventListener('storage', e => {
     </section>
     <section v-else class="waiting">
       <h1>Ready for discussion</h1>
-      <p>Shared checkpoints and decisions will appear here.</p>
+      <p>Shared designs, checkpoints and decisions will appear here.</p>
     </section>
   </main>
 </template>

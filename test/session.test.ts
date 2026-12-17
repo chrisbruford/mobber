@@ -14,10 +14,10 @@ test('the transcript grows until a speaker change and regroups after a correctio
   const s = newSession();
   s.names = { a: 'Chris', b: 'Speaker 2' };
   s.turns.push({ speaker: 'a', time: 0, text: 'We want' });
-  s.turns[0]!.sent = prepare(s, 'Summarise', '', false).sent[0]!;
+  s.turns[0]!.sent = prepare(s, 'Summarise', '').sent[0]!;
   s.turns.push({ speaker: 'a', time: 10, text: 'one conversation.' });
   assert.equal(transcriptBlocks(s).length, 1);
-  assert.equal(prepare(s, 'Summarise', '', false).count, 1);
+  assert.equal(prepare(s, 'Summarise', '').count, 1);
   s.turns.push({ speaker: 'b', time: 30, text: 'One more thing.' },
     { speaker: 'a', time: 39, text: 'What' }, { speaker: 'a', time: 50, text: 'about notes?' });
   assert.deepEqual(transcriptBlocks(s).map(b => [b.name, b.time, b.turns.length]),
@@ -34,7 +34,7 @@ test('reassigning a paragraph links only its clips to the introduced speaker', (
   s.names = { old: 'Chris', me: 'Chris', other: 'Speaker 2' };
   s.turns = ['me', 'other', 'other', 'me', 'other'].map((speaker, i) =>
     ({ speaker, time: i * 10, text: 'Part ' + i }));
-  prepare(s, 'Summarise', '', true).sent.forEach((line, i) => { s.turns[i]!.sent = line; });
+  prepare(s, 'Summarise', '', 'all').sent.forEach((line, i) => { s.turns[i]!.sent = line; });
   const paragraph = transcriptBlocks(s)[1]!;
   // A new clip can arrive while the speaker picker is open.
   s.turns.push({ speaker: 'other', time: 50, text: 'Still speaking.' });
@@ -42,7 +42,7 @@ test('reassigning a paragraph links only its clips to the introduced speaker', (
   assert.deepEqual(s.turns.map(t => t.speaker), ['me', 'me', 'me', 'me', 'other', 'other']);
   assert.equal(s.names.other, 'Speaker 2');
   assert.deepEqual(transcriptBlocks(s).map(b => b.turns.length), [4, 2]);
-  const next = prepare(s, 'Summarise', '', false);
+  const next = prepare(s, 'Summarise', '');
   assert.equal(next.count, 3);
   assert.match(next.prompt, /#2 \[00:00:10\] Chris: Part 1/);
   assert.match(next.prompt, /#3 \[00:00:20\] Chris: Part 2/);
@@ -65,12 +65,12 @@ test('naming a numbered voice updates all its clips and later matches without an
   const s = newSession();
   s.names = { a: 'Chris', b: 'Speaker 2', c: 'Speaker 3' };
   s.turns = ['c', 'c', 'a', 'c', 'b'].map((speaker, time) => ({ speaker, time, text: 'Part ' + time }));
-  prepare(s, 'Summarise', '', true).sent.forEach((line, i) => { s.turns[i]!.sent = line; });
+  prepare(s, 'Summarise', '', 'all').sent.forEach((line, i) => { s.turns[i]!.sent = line; });
   const passage = transcriptBlocks(s)[0]!;
   assert.equal(numberedVoice(s, passage.turns), 'c');
   assert.equal(nameVoice(s, passage.turns, '  Priya  '), undefined);
   assert.equal(s.names.c, 'Priya');
-  assert.equal(prepare(s, 'Summarise', '', false).count, 3);
+  assert.equal(prepare(s, 'Summarise', '').count, 3);
   s.turns.push({ speaker: 'c', time: 5, text: 'Another idea.' });
   assert.deepEqual(transcriptBlocks(s).map(b => b.name), ['Priya', 'Chris', 'Priya', 'Speaker 2', 'Priya']);
   assert.match(exportNotes(s), /Priya: Another idea/);
@@ -103,7 +103,7 @@ test('resuming sends changes plus approved decisions and leaves new discussion f
   const s = newSession('Notifications');
   s.names.a = 'Speaker 1';
   s.turns.push({ speaker: 'a', time: 3, text: 'Maybe use a queue?' });
-  const first = prepare(s, 'Summarise', '', false);
+  const first = prepare(s, 'Summarise', '');
   assert.equal(first.count, 1);
   assert.equal(first.session, undefined);
   assert.match(first.prompt, /Speaker 1: Maybe use a queue/);
@@ -112,17 +112,17 @@ test('resuming sends changes plus approved decisions and leaves new discussion f
   s.claude = crypto.randomUUID();
   first.sent.forEach((text,i) => { s.turns[i]!.sent = text; });
   s.decisions.push('Delivery must be idempotent.');
-  const next = prepare(s, 'Challenge', 'Test an outage', false);
+  const next = prepare(s, 'Challenge', 'Test an outage');
   assert.equal(next.session, s.claude);
   assert.doesNotMatch(next.prompt, /Maybe use a queue/);
   assert.match(next.prompt, /Duplicates/);
   assert.match(next.prompt, /Delivery must be idempotent/);
   assert.match(next.prompt, /Test an outage/);
   s.names.a = 'Emma';
-  const correction = prepare(s, 'Challenge', '', false);
+  const correction = prepare(s, 'Challenge', '');
   assert.match(correction.prompt, /#1 .*Emma: Maybe use a queue/);
   assert.equal(correction.count, 2);
-  const restart = prepare(s, 'Challenge', '', true);
+  const restart = prepare(s, 'Challenge', '', 'all');
   assert.equal(restart.session, undefined);
   assert.equal(restart.count, 2);
 });
@@ -145,7 +145,7 @@ test('checkpoints and exports only name speakers who appear in the transcript', 
   s.names[id] = 'Priya';
   s.names[crypto.randomUUID()] = 'Joel';
   s.turns.push({ speaker: id, time: 0, text: 'Keep the event.' });
-  for (const text of [prepare(s, 'Summarise', '', false).prompt, exportNotes(s)]) {
+  for (const text of [prepare(s, 'Summarise', '').prompt, exportNotes(s)]) {
     assert.match(text, /Priya: Keep the event/);
     assert.doesNotMatch(text, /Joel/);
     assert.ok(!text.includes(id));
