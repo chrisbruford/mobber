@@ -16,6 +16,11 @@ final class Tracker {
         updater = Nemotron3StateUpdater(config: config, silenceEmbedding: models.silenceEmbedding)
     }
 
+    init(sharing tracker: Tracker) {
+        models = tracker.models
+        updater = Nemotron3StateUpdater(config: config, silenceEmbedding: models.silenceEmbedding)
+    }
+
     func reset() {
         state = Nemotron3StreamingState(config: config)
         pending.removeAll()

@@ -17,13 +17,13 @@ export function introducedSpeakers(session: string) {
   return worker?.session === session ? [...worker.speakers] : [];
 }
 
-export async function transcribe(session: string, samples: Buffer, introduce?: string) {
+export async function transcribe(session: string, samples: Buffer, introduce?: string, call = false) {
   if (busy) throw Error('Speech is busy. Use one operator tab.');
   busy = true;
   const { child, lines } = worker ??= startWorker();
   const timeout = setTimeout(() => child.kill(), 90000);
   try {
-    child.stdin.write([session, introduce, samples.toString('base64')].filter(Boolean).join(' ') + '\n');
+    child.stdin.write([call ? session + ':call' : session, introduce, samples.toString('base64')].filter(Boolean).join(' ') + '\n');
     const line = await lines.next();
     if (line.done) throw Error('Speech stopped. Run pnpm speech, then retry.');
     const result = JSON.parse(line.value);

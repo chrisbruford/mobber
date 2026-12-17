@@ -23,6 +23,9 @@ async function scene(name: string) {
   if (record) await pause(2600);
 }
 
+let captures = 0;
+const finishClip = Promise.withResolvers<void>();
+const clips: string[] = [];
 const prompts: { prompt: string; session?: string }[] = [];
 const id = crypto.randomUUID();
 const first = {
@@ -48,7 +51,38 @@ const exploration = {
 const server = await preview({
   configFile: false, build: { outDir: '.mobber/ui' }, preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'sample-discussion', configurePreviewServer({ middlewares }) {
-    middlewares.use('/speakers', (_req, res) => res.end('[]'));
+    middlewares.use('/speakers', async (req, res) => {
+      if (req.method === 'GET') return res.end('[]');
+      for await (const _ of req) { /* drain the introduction */ }
+      clips.push('intro ' + req.headers['x-source']);
+      const introduced = req.headers['x-speaker'];
+      res.end(JSON.stringify({ introduced, active: [introduced] }));
+    });
+    middlewares.use('/system-audio', (_req, res) => {
+      if (++captures === 1) {
+        res.statusCode = 503;
+        return res.end('{"error":"System audio is unavailable."}');
+      }
+      const frame = Buffer.from(new Float32Array(1600).fill(0.1).buffer);
+      if (captures === 3) {
+        // Flush a clip while still recording, then keep the silent stream open.
+        res.write(Buffer.concat([frame, frame, frame, Buffer.alloc(97 * frame.length)]));
+        const quiet = setInterval(() => res.write(Buffer.alloc(frame.length)), 100);
+        res.on('close', () => clearInterval(quiet));
+        return;
+      }
+      if (captures === 4) return res.end(Buffer.concat(Array(100).fill(frame)));
+      const interval = setInterval(() => res.write(frame), 100);
+      res.on('close', () => clearInterval(interval));
+    });
+    middlewares.use('/speech', async (req, res) => {
+      for await (const _ of req) { /* drain the clip */ }
+      const source = String(req.headers['x-source']);
+      clips.push(source);
+      if (captures === 3) await finishClip.promise;
+      const turn = source === 'call' ? { text: 'Remote first.', start: 0.1 } : { text: 'Local second.', start: 0.2 };
+      res.end(JSON.stringify({ turns: [turn], engine: 'Cohere 2B + Nemotron' }));
+    });
     middlewares.use('/checkpoint', async (req, res) => {
       let body = '';
       for await (const chunk of req) body += chunk;
@@ -201,8 +235,78 @@ try {
   await browser('tab', 't2');
   await browser('wait', '--text', 'Ready for discussion');
   assert.doesNotMatch(await browser('get', 'text', 'body'), /Untitled|Billing|Reporting/);
+  await browser('tab', 't1');
+  if (!record && !shots) {
+    // No microphone permission or real device. Exercise the worklet with a synthetic MediaStream.
+    await browser('eval', `navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      const output = context.createMediaStreamDestination();
+      const tone = context.createOscillator();
+      tone.connect(output);
+      tone.start();
+      return output.stream;
+    }`);
+    await browser('set', 'viewport', '1024', '768');
+    assert.equal((await browser('get', 'value', '.capture select')).trim(), 'mic');
+    assert.match(await browser('get', 'text', '.capture select'), /Microphone[\s\S]*Mic \+ system audio[\s\S]*System audio/);
+    await browser('select', '.capture select', 'both');
+    assert.equal((await browser('eval', 'document.querySelector(".capture select").clientWidth >= 150')).trim(), 'true');
+    await click('Start recording');
+    const consent = await browser('get', 'text', 'dialog[open]');
+    assert.match(consent, /all apps.*notifications/s);
+    assert.match(consent, /Muting.*microphone on/s);
+    await browser('press', 'Escape');
+    await click('Start recording');
+    assert.equal(captures, 0);
+    await browser('click', 'dialog[open] .primary');
+    await browser('wait', '--text', 'System audio is unavailable');
+    assert.equal(clips.length, 0);
+    await click('Start recording');
+    await browser('click', 'dialog[open] .primary');
+    await browser('wait', '--text', '00:00:01');
+    assert.equal((await browser('get', 'count', '.meter')).trim(), '2');
+    await click('Pause');
+    await browser('wait', '--text', 'Local second.');
+    assert.deepEqual(clips, ['mic', 'call']);
+    assert.match(await browser('get', 'text', '.feed'), /System audio[\s\S]*Remote first\.[\s\S]*Local second\./);
+    await browser('set', 'viewport', '1500', '860');
+    await browser('select', '.capture select', 'call');
+    await browser('eval', 'navigator.mediaDevices.getUserMedia = () => { throw Error("Unexpected microphone") }');
+    await click('Resume');
+    assert.match(await browser('get', 'text', 'dialog[open]'), /Your microphone stays off.*Mic \+ system audio/s);
+    await browser('click', 'dialog[open] .primary');
+    await browser('wait', '--text', 'System audio is quiet');
+    assert.match(await browser('get', 'text', '.silence'), /microphone is off.*Mic \+ system audio/s);
+    await browser('wait', '--text', 'Transcribing');
+    const layout = () => browser('eval', `(() => {
+      const button = document.querySelector('.introduce').getBoundingClientRect();
+      return [button.x, button.y, document.querySelector('.capture').offsetHeight];
+    })()`);
+    const pendingLayout = await layout();
+    finishClip.resolve();
+    await browser('wait', '--fn', 'document.querySelectorAll(".turn").length === 3');
+    assert.equal(await layout(), pendingLayout, 'finishing a clip must not move the speaker button or transcript');
+    assert.doesNotMatch(await browser('get', 'text', '.audio-info'), /Cohere 2B/);
+    assert.match(await browser('get', 'attr', '.audio-info [title]', 'title'), /Cohere 2B \+ Nemotron/);
+    const statusX = () => browser('eval', 'document.querySelector(".audio-info > span").getBoundingClientRect().x');
+    const recordingX = await statusX();
+    await click('Pause');
+    await browser('wait', '--text', 'Paused');
+    assert.equal(await statusX(), recordingX, 'pausing must not shift the local transcription label');
+    assert.deepEqual(clips, ['mic', 'call', 'call']);
+    await click('Introduce speakers');
+    assert.equal((await browser('get', 'value', 'dialog[open] select')).trim(), 'call');
+    assert.match(await browser('get', 'text', 'dialog[open]'), /all apps/);
+    await browser('fill', 'dialog[open] input', 'Avery');
+    await click('Record introduction');
+    await browser('wait', '--fn', 'document.querySelector(".roster")?.textContent.includes("Avery")');
+    assert.equal(clips.at(-1), 'intro call');
+    await click('Done');
+    assert.doesNotMatch(await browser('get', 'text', '.feed'), /Avery/);
+  }
   console.log('Checkpoint, review, retry, session isolation, room board, projector privacy and Ask Claude passed.');
 } finally {
+  finishClip.resolve();
   await server.close();
   await browser('close');
 }

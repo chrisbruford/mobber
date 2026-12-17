@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { checkpoint } from './claude.ts';
@@ -9,6 +10,7 @@ const address = host + ':' + port;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const types: Record<string,string> = { js:'text/javascript', css:'text/css', html:'text/html', svg:'image/svg+xml' };
 let reviewing = false;
+let capturing = false;
 
 createServer(async (req, res) => {
   function fail(status: number, error: string) {
@@ -49,14 +51,45 @@ createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks);
+    if (path === '/system-audio') {
+      const id = req.headers['x-session'];
+      if (body.length || typeof id !== 'string' || !uuid.test(id)) return fail(400, 'Invalid system audio request.');
+      if (capturing) return fail(409, 'System audio is already active. Use one operator tab.');
+      if (res.destroyed) return;
+      capturing = true;
+      const child = spawn('.mobber/MobberSystemAudio');
+      let message = 'Check system audio recording permission for the app running Mobber.';
+      child.on('error', () => { message = 'Run pnpm call to build system audio capture on this Mac.'; });
+      child.stdin.on('error', () => child.kill());
+      child.stderr.on('data', data => { message = data.toString().trim(); });
+      const startup = setTimeout(() => child.kill(), 60000);
+      child.stdout.once('data', () => clearTimeout(startup));
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.on('close', () => {
+        child.stdin.end();
+        if (child.exitCode === null) setTimeout(() => child.kill(), 1000).unref();
+      });
+      child.on('close', () => {
+        clearTimeout(startup);
+        capturing = false;
+        if (res.destroyed) return;
+        if (res.headersSent) return res.end();
+        res.setHeader('Content-Type', 'application/json');
+        fail(503, message);
+      });
+      child.stdout.pipe(res, { end: false });
+      return;
+    }
     if (path === '/speech' || path === '/speakers') {
       const id = req.headers['x-session'];
       if (!body.length || body.length % 4 || typeof id !== 'string' || !uuid.test(id)) return fail(400, 'Invalid audio request.');
+      const source = req.headers['x-source'] ?? 'mic';
+      if (source !== 'mic' && source !== 'call') return fail(400, 'Invalid audio source.');
       const speaker = path === '/speakers' ? req.headers['x-speaker'] : undefined;
       if (path === '/speakers' && (typeof speaker !== 'string' || !uuid.test(speaker))) {
         return fail(400, 'Invalid speaker.');
       }
-      return res.end(JSON.stringify(await transcribe(id, body, typeof speaker === 'string' ? speaker : undefined)));
+      return res.end(JSON.stringify(await transcribe(id, body, typeof speaker === 'string' ? speaker : undefined, source === 'call')));
     }
     if (path !== '/checkpoint') return fail(404, 'Not found');
     if (reviewing) return fail(409, 'A checkpoint is already running.');
