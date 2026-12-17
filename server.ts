@@ -93,7 +93,7 @@ createServer(async (req, res) => {
     }
     if (path !== '/checkpoint') return fail(404, 'Not found');
     if (reviewing) return fail(409, 'A checkpoint is already running.');
-    const { prompt, session } = JSON.parse(body.toString()) ?? {};
+    const { prompt, session, challenge } = JSON.parse(body.toString()) ?? {};
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 200000 ||
         (session !== undefined && (typeof session !== 'string' || !uuid.test(session)))) {
       return fail(400, 'Invalid checkpoint or too much text for one checkpoint.');
@@ -103,7 +103,7 @@ createServer(async (req, res) => {
     res.on('close', () => controller.abort());
     res.setHeader('Content-Type', 'application/x-ndjson');
     try {
-      for await (const event of checkpoint(prompt, session, controller.signal)) res.write(JSON.stringify(event) + '\n');
+      for await (const event of checkpoint(prompt, session, controller.signal, challenge === true)) res.write(JSON.stringify(event) + '\n');
       res.end();
     } finally { reviewing = false; }
   } catch (error) {

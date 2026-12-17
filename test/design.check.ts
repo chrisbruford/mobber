@@ -26,7 +26,7 @@ async function scene(name: string) {
 let captures = 0;
 const finishClip = Promise.withResolvers<void>();
 const clips: string[] = [];
-const prompts: { prompt: string; session?: string }[] = [];
+const prompts: { prompt: string; session?: string; challenge?: boolean }[] = [];
 const id = crypto.randomUUID();
 const first = {
   text: 'Consumers miss updates during outages. The team is exploring event replay. Duplicate notifications remain a risk.',
@@ -46,6 +46,14 @@ const second = {
 const exploration = {
   text: 'An outbox can help avoid lost updates.',
   changes: [{ section: 'architecture', target: 2, text: 'Account service -> Outbox -> Event bus -> Billing, CRM', sources: [1] }],
+};
+const challenge = {
+  text: 'Replay has three failure modes worth testing.', changes: [],
+  challenges: [
+    { risk: 'A retry can charge a customer twice.', question: 'How does Billing recognise a retry?', test: 'Crash after charging but before saving the offset.' },
+    { risk: 'An offline consumer can miss a whole month.', question: 'Who can rebuild a consumer after 30 days?', test: 'Take Billing offline for 31 days.' },
+    { risk: 'Older events may use a retired schema.', question: 'Can we still read last month’s events?', test: 'Replay a fixture from the previous release.' },
+  ],
 };
 // Serve a separate build. This process has no connection to the speech worker or Claude.
 const server = await preview({
@@ -89,7 +97,8 @@ const server = await preview({
       for await (const chunk of req) body += chunk;
       prompts.push(JSON.parse(body));
       if (prompts.length === 3) return res.end('{"delta":"Partial answer"}\n');
-      const reply = prompts.length === 1 ? first : prompts.length === 5 ? exploration : second;
+      const reply = prompts.length === 1 || prompts.length === 6 ? first : prompts.length === 5 ? exploration :
+        prompts.length === 7 ? challenge : second;
       res.end(JSON.stringify({ ...reply, session: id }) + '\n');
     });
   } }],
@@ -138,6 +147,7 @@ try {
   await click('Send to Claude');
   await browser('wait', '--text', 'Review 2 design changes');
   assert.equal(prompts.length, 2);
+  assert.equal((await browser('get', 'text', '.challenge .markdown')).trim(), second.text);
   assert.equal(prompts[1]?.session, id);
   assert.match(prompts[1]!.prompt, /Recover missed account updates/);
   assert.match(prompts[1]!.prompt, /#4 .*Only keep seven/);
@@ -237,6 +247,91 @@ try {
   await browser('wait', '--text', 'Ready for discussion');
   assert.doesNotMatch(await browser('get', 'text', 'body'), /Untitled|Billing|Reporting/);
   await browser('tab', 't1');
+  if (!record) {
+    // Start with a saved draft, then ask for a challenge with no new speech.
+    await click('Try a sample discussion');
+    await click('Checkpoint');
+    await click('Send to Claude');
+    await browser('wait', '--text', 'Review 3 design changes');
+    await click('Review 3 design changes');
+    await click('Apply 3 changes');
+    await click('Ask Claude');
+    await click('Challenge');
+    assert.match(await browser('get', 'text', '.metadata'), /Continuing this conversation.*0 new or edited/s);
+    await scene('07-request');
+    await click('Advanced context');
+    await scene('08-context');
+    await browser('click', 'dialog[open] input[value="all"]');
+    await click('Done');
+    await click('Preview text (3)');
+    assert.match(await browser('get', 'text', 'dialog[open] pre'), /#1 .*We need each consumer/);
+    await browser('press', 'Escape');
+    await click('Advanced context');
+    await browser('click', 'dialog[open] input[value="design"]');
+    await click('Done');
+    await click('Preview text (0)');
+    assert.doesNotMatch(await browser('get', 'text', 'dialog[open] pre'), /#1 /);
+    await browser('press', 'Escape');
+    await click('Close request');
+    await click('Ask Claude');
+    await click('Challenge');
+    await click('Send to Claude');
+    await browser('wait', '--text', 'Saved in History');
+    assert.equal(prompts[6]?.challenge, true);
+    assert.equal(prompts[6]?.session, id);
+    assert.doesNotMatch(prompts[6]!.prompt, /#1 /);
+    assert.equal((await browser('get', 'count', '.challenge')).trim(), '3');
+    await scene('09-challenges');
+    await click('Close response');
+    await browser('wait', '--text', 'Challenge saved in History');
+    await click('Reopen');
+    await browser('wait', '.challenge');
+    await click('Share live board');
+    await browser('click', '.challenge:first-of-type .destinations button:first-child');
+    await browser('wait', 'dialog[open] textarea');
+    assert.match(await browser('get', 'value', 'dialog[open] textarea'), /charge a customer twice/);
+    await browser('fill', 'dialog[open] textarea', 'Double billing after a retry.');
+    assert.doesNotMatch(await browser('get', 'text', '.board'), /Double billing/);
+    assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.room")'), /Double billing|charge a customer/);
+    await click('Add to design');
+    assert.match(await browser('get', 'text', '.notes-risks'), /Double billing/);
+    assert.match(await browser('eval', 'localStorage.getItem("mobber.room")'), /Double billing/);
+    await browser('scrollintoview', '.challenge:nth-of-type(2)');
+    await browser('click', '.challenge:nth-of-type(2) .destinations button:last-child');
+    await browser('wait', 'dialog[open] textarea');
+    assert.match(await browser('get', 'value', 'dialog[open] textarea'), /Who can rebuild/);
+    await click('Add to design');
+    assert.match(await browser('get', 'text', '.notes-questions'), /Who can rebuild/);
+    assert.match(await browser('get', 'text', '.notes-decisions'), /No decisions/);
+    await browser('scrollintoview', '.challenge:last-of-type .dismiss');
+    await browser('click', '.challenge:last-of-type .dismiss');
+    await browser('wait', '--text', 'Undo dismissal');
+    await browser('scrollintoview', '.response-actions .primary');
+    await click('Show on projector');
+    const slide = await browser('eval', 'localStorage.getItem("mobber.room")');
+    assert.match(slide, /charge a customer twice/);
+    assert.doesNotMatch(slide, /retired schema/);
+    await click('Clear screen');
+    await browser('reload');
+    await browser('wait', '--text', 'History');
+    await click('History 2');
+    await browser('click', '.desk .list-row:first-child');
+    const saved = await browser('get', 'text', '.desk .result');
+    assert.match(saved, /charge a customer twice.*Risks · v2.*Open questions · v3.*Undo dismissal/s);
+    await browser('scrollintoview', '.challenge:last-of-type .dismiss');
+    await click('Undo dismissal');
+    assert.match(await browser('get', 'text', '.challenge:last-of-type'), /retired schema/);
+    await browser('focus', '.challenge:nth-of-type(2) .row .text');
+    await browser('press', 'Enter');
+    assert.match(await browser('get', 'value', '.task textarea'), /Who can rebuild.*offline consumer/s);
+    assert.equal(prompts.length, 7);
+    await click('Close request');
+    await click('Close response');
+    await browser('wait', '--text', 'Session history');
+    await click('Switch or start a session');
+    await click('New session');
+    assert.doesNotMatch(await browser('get', 'text', '.board'), /Double billing/);
+  }
   if (!record && !shots) {
     // No microphone permission or real device. Exercise the worklet with a synthetic MediaStream.
     await browser('eval', `navigator.mediaDevices.getUserMedia = async () => {

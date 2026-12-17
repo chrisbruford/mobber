@@ -8,8 +8,10 @@ import { flowSteps, type Capture } from './board';
 import { designItems, type Section } from './design';
 import DesignReview from './DesignReview.vue';
 import Markdown from './Markdown.vue';
+import ChallengeList from './ChallengeList.vue';
+import { reviewText } from './challenge';
 
-const props = defineProps<{ session: Session }>();
+const props = defineProps<{ session: Session; saveFailed: boolean }>();
 const emit = defineEmits<{ busy: [value: boolean]; audioBusy: [value: boolean]; capture: [value: Capture]; show: [slide: Slide]; download: [] }>();
 const tools = [
   { label: 'Summarise', icon: ListFilter, info: 'Key ideas and open questions' },
@@ -23,14 +25,24 @@ const question = ref<HTMLTextAreaElement>();
 const proposed = ref<Review>();
 const changeCount = computed(() => props.session.reviews.reduce((sum, r) => sum + (r.suggestions?.length ?? 0), 0));
 const action = ref<Action>('Checkpoint');
-const drafts = ref({ checkpoint: '', question: '' });
-const draft = computed(() => action.value === 'Checkpoint' ? 'checkpoint' : 'question');
+const drafts = ref({ checkpoint: '', question: '', followUp: '' });
+const parentReview = ref<Review>();
+const draft = computed(() => parentReview.value ? 'followUp' : action.value === 'Checkpoint' ? 'checkpoint' : 'question');
 const focus = computed({
   get: () => drafts.value[draft.value],
   set: text => { drafts.value[draft.value] = text; },
 });
 const context = ref<Context>('continue');
+const advanced = ref<HTMLDialogElement>();
+const contextLabel = computed(() => !props.session.claude ? 'New conversation' : {
+  continue: 'Continuing this conversation',
+  design: 'Fresh start with the design',
+  all: 'Fresh start with the full transcript',
+}[context.value]);
 const review = ref<Review>();
+const slide = computed(() => review.value ? reviewText(review.value, true) : '');
+const fromHistory = ref(false);
+const closed = ref<Review>();
 const error = ref('');
 const running = ref(false);
 const decision = ref('');
@@ -40,11 +52,33 @@ const preview = ref<HTMLDialogElement>();
 const request = computed(() => prepare(props.session, action.value, focus.value, context.value));
 let controller: AbortController;
 
-function compose(task: 'Checkpoint' | 'Ask Claude') {
+function compose(task: 'Checkpoint' | 'Ask Claude', followUp?: string) {
+  parentReview.value = followUp ? review.value : undefined;
+  drafts.value.followUp = followUp ?? '';
+  context.value = 'continue';
   action.value = task;
   mode.value = 'new';
   error.value = '';
   void nextTick(() => question.value?.focus());
+}
+
+function closeRequest() {
+  if (parentReview.value) {
+    review.value = parentReview.value;
+    mode.value = 'review';
+  } else mode.value = 'transcript';
+}
+
+function openReview(item: Review, history = false) {
+  fromHistory.value = history;
+  closed.value = undefined;
+  review.value = item;
+  mode.value = 'review';
+}
+
+function closeReview() {
+  if (!fromHistory.value) closed.value = review.value;
+  mode.value = fromHistory.value ? 'history' : 'transcript';
 }
 
 function editItem(section: Section) {
@@ -69,7 +103,7 @@ async function run() {
   try {
     const response = await fetch('/checkpoint', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Mobber': '1' },
-      body: JSON.stringify({ prompt, session }), signal: controller.signal,
+      body: JSON.stringify({ prompt, session, challenge: action.value === 'Challenge' }), signal: controller.signal,
     });
     if (!response.ok) throw Error((await response.json()).error);
     let tail = '';
@@ -82,9 +116,12 @@ async function run() {
         if (event.delta) review.value.text += event.delta;
         if (event.text && event.session) {
           review.value.text = event.text;
+          if (review.value.action === 'Challenge' && event.challenges) review.value.challenges = event.challenges;
           s.claude = event.session;
           finishReview(s, review.value, snapshot, event.changes);
           focus.value = '';
+          parentReview.value = closed.value = undefined;
+          fromHistory.value = false;
           context.value = 'continue';
           return;
         }
@@ -127,68 +164,76 @@ function showDesign() {
         <button :disabled="running" :aria-pressed="mode === 'decisions'" @click="mode='decisions'"><CircleCheck />Decisions <small v-if="session.decisions.length">{{ session.decisions.length }}</small></button>
         <button :disabled="running" :aria-pressed="mode === 'history'" @click="mode='history'"><History />History <small v-if="session.reviews.length">{{ session.reviews.length }}</small></button>
       </nav>
+      <div v-if="mode === 'transcript' && closed && !saveFailed" class="saved-response">
+        <span role="status">{{ closed.action }} saved in History</span>
+        <button class="text" @click="openReview(closed)">Reopen</button>
+        <button class="icon" aria-label="Hide confirmation" @click="closed = undefined"><X /></button>
+      </div>
     </Transcript>
     <form v-if="mode === 'new'" class="task" @submit.prevent="run">
       <div class="task-content">
         <div class="row">
           <h2>{{ action === 'Checkpoint' ? 'Catch up the room' : 'Ask Claude' }}</h2>
-          <button class="icon" type="button" aria-label="Close request" @click="mode = 'transcript'"><X /></button>
+          <button class="icon" type="button" aria-label="Close request" @click="closeRequest"><X /></button>
         </div>
         <p v-if="action === 'Checkpoint'">Claude will review what changed, flag contradictions and suggest updates to the design. You choose what to keep.</p>
+        <p v-else-if="parentReview">Follow up on this challenge. Edit the question before sending it to Claude.</p>
         <div v-else class="actions">
           <button v-for="tool in tools" :key="tool.label" type="button" :aria-pressed="action === tool.label"
             :title="tool.info" @click="action = action === tool.label ? 'Ask Claude' : tool.label">
             <component :is="tool.icon" />{{ tool.label }}
           </button>
         </div>
-        <label>{{ action === 'Ask Claude' ? 'Question' : 'Focus' }} <small v-if="action !== 'Ask Claude'">Optional</small>
-          <textarea ref="question" v-model="focus" rows="3" :placeholder="action === 'Checkpoint' ? 'Anything to pay particular attention to?' : 'How would replay work after a three-day outage?'" />
+        <label :class="{ 'follow-up': parentReview }">{{ action === 'Ask Claude' ? 'Question' : 'Focus' }} <small v-if="action !== 'Ask Claude'">Optional</small>
+          <textarea ref="question" v-model="focus" :rows="parentReview ? 6 : 3" :placeholder="action === 'Checkpoint' ? 'Anything to pay particular attention to?' : 'How would replay work after a three-day outage?'" />
         </label>
-        <small>Includes the current design, topic, decisions and {{ request.count }} transcript {{ request.count === 1 ? 'line' : 'lines' }}.</small>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
-      <div class="row metadata">
-        <select v-if="session.claude" v-model="context" aria-label="Claude conversation context">
-          <option value="continue">Continue with Claude</option>
-          <option v-if="session.design?.length" value="design">New · Design + new or edited lines</option>
-          <option value="all">New · Full transcript</option>
-        </select>
-        <span v-else>New conversation</span>
-        <button type="button" class="text" @click="preview?.showModal()">Preview text ({{ request.count }})</button>
+      <div class="metadata">
+        <strong>{{ contextLabel }}</strong>
+        <p>Design, topic, decisions and {{ request.count }}
+          {{ session.claude && context !== 'all' ? 'new or edited' : '' }} {{ request.count === 1 ? 'line' : 'lines' }}.</p>
+        <div class="row">
+          <button type="button" class="text" @click="preview?.showModal()">Preview text ({{ request.count }})</button>
+          <button v-if="session.claude" type="button" class="text" @click="advanced?.showModal()">Advanced context</button>
+        </div>
       </div>
       <button class="primary send" :disabled="!focus.trim() && (action === 'Ask Claude' || (!session.turns.length && !session.topic && !session.decisions.length && !request.items.length))"><Send />Send to Claude</button>
     </form>
     <Design ref="design" v-else-if="mode === 'design'" :session @review="proposed = $event"
       @project="project('Working design', $event)" @decide="dialog?.showModal()" @download="emit('download')" />
-    <div v-else-if="mode === 'review' && review" class="stack">
-      <div class="row">
+    <div v-else-if="mode === 'review' && review" class="stack response">
+      <div class="row response-title">
         <h2>{{ review.action }}</h2>
+        <span class="spacer"></span>
+        <button v-if="!running" class="text" @click="mode = 'history'"><History />{{ saveFailed ? 'History' : 'Saved in History' }}</button>
         <button v-if="running" class="plain" @click="controller.abort()"><Square />Stop</button>
-        <button v-else class="icon" aria-label="Close response" @click="mode='transcript'"><X /></button>
+        <button v-else class="icon" aria-label="Close response" @click="closeReview"><X /></button>
       </div>
       <div class="result">
         <p v-if="review.focus">{{ review.focus }}</p>
         <p v-if="running" role="status">Claude is responding…</p>
-        <Markdown :text="review.text" />
+        <Markdown v-if="running || review.action !== 'Challenge' || review.challenges" :text="review.text" />
+        <ChallengeList v-if="!running && review.action === 'Challenge'" :session :review @explore="compose('Ask Claude', $event)" />
         <p v-if="review.designResult === 'invalid'" role="alert">Couldn't verify the proposed changes. Your design is unchanged.</p>
-        <small v-else-if="review.designResult === 'unchanged'">Claude suggested no design changes.</small>
+        <small v-else-if="review.designResult === 'unchanged'">{{ review.action === 'Challenge' ? 'No other edits suggested.' : 'Claude suggested no design changes.' }}</small>
         <small v-else-if="review.designResult === 'discarded'">Design changes discarded.</small>
         <small v-else-if="review.designResult">Applied in design version {{ review.designResult }}.</small>
+        <div class="row response-actions" v-if="!running">
+          <button class="plain" @click="dialog?.showModal()"><Plus />Record decision</button>
+          <button class="primary" :disabled="!slide" @click="project(review.action, slide)"><MonitorUp />Show on projector</button>
+        </div>
       </div>
       <button v-if="review.suggestions?.length" class="review-link" @click="proposed = review">
         <FileText />Review {{ review.suggestions.length }} design {{ review.suggestions.length === 1 ? 'change' : 'changes' }}
         <span class="spacer"></span><ChevronRight />
       </button>
-      <div class="row" v-if="!running">
-        <button class="plain" @click="dialog?.showModal()"><Plus />Record decision</button>
-        <button class="primary" @click="project(review.action, review.text)"><MonitorUp />Show on projector</button>
-      </div>
     </div>
     <div v-else-if="mode === 'history'" class="stack">
       <h2>Session history</h2>
       <p v-if="!session.reviews.length">Your checkpoints and questions will appear here.</p>
       <div class="result">
-        <button v-for="r in session.reviews" :key="r.time" class="list-row" @click="review = r; mode='review'">
+        <button v-for="r in session.reviews" :key="r.time" class="list-row" @click="openReview(r, true)">
           <strong>{{ r.action }}</strong><span>{{ r.focus || r.text.slice(0,70) }}</span>
           <small v-if="r.suggestions?.length" class="count">{{ r.suggestions.length }}</small>
           <time>{{ new Date(r.time).toLocaleTimeString() }}</time>
@@ -219,10 +264,28 @@ function showDesign() {
       <button class="primary" :disabled="!decision.trim()"><Check />Approve decision</button>
     </form>
   </dialog>
+  <dialog ref="advanced" aria-labelledby="context-title" class="context-options">
+    <div class="row"><h2 id="context-title">Advanced context</h2><button class="icon" aria-label="Close context" @click="advanced?.close()"><X /></button></div>
+    <p>Every request includes the current design, topic and approved decisions.</p>
+    <label>
+      <input type="radio" v-model="context" value="continue" name="context" />
+      <span>Continue this conversation<small>Keep earlier questions and answers in context. Send only new or edited transcript lines.</small></span>
+    </label>
+    <label v-if="session.design?.length">
+      <input type="radio" v-model="context" value="design" name="context" />
+      <span>Fresh start with the design<small>Get a second opinion using the design and only new or edited lines. Leave out previous answers and earlier discussion.</small></span>
+    </label>
+    <label>
+      <input type="radio" v-model="context" value="all" name="context" />
+      <span>Fresh start with the full transcript<small>Reconsider everything said in this session without Claude’s earlier answers.</small></span>
+    </label>
+    <p>After a successful fresh start, follow-ups continue in the new conversation. Earlier responses stay in History.</p>
+    <button class="primary" @click="advanced?.close()">Done</button>
+  </dialog>
   <dialog ref="preview" aria-label="Checkpoint preview">
     <div class="row"><h2>Text for Claude</h2><button aria-label="Close" class="icon" @click="preview?.close()"><X /></button></div>
     <p>Claude Code saves the conversation on this Mac. Each checkpoint sends text to Anthropic using your signed-in account.</p>
-    <p>Includes {{ session.design?.length ? 'design v' + session.design.length + ', ' : '' }}approved decisions and
+    <p><strong>{{ contextLabel }}.</strong> Includes {{ session.design?.length ? 'design v' + session.design.length + ', ' : '' }}approved decisions and
       {{ request.count }} transcript {{ request.count === 1 ? 'line' : 'lines' }}. Pending suggestions stay out of the document.</p>
     <pre>{{ request.prompt }}</pre>
   </dialog>

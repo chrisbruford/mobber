@@ -1,4 +1,5 @@
 import { commitDesign, designItems, designMarkdown, parseSuggestions, plainText, type Revision, type Suggestion } from './design.ts';
+import { reviewText, type Challenge, type ChallengeState } from './challenge.ts';
 
 export const actions = {
   Checkpoint: 'Bring the room up to date in at most three short bullets and 60 words total. Cover what changed since the last checkpoint, any contradiction and the single most useful question to discuss next. Skip speaker-by-speaker recaps. Propose supported design updates separately. Do not infer agreement.',
@@ -16,6 +17,8 @@ export interface Review {
   focus: string;
   text: string;
   time: number;
+  challenges?: Challenge[];
+  challengeState?: Record<number, ChallengeState>;
   suggestions?: Suggestion[];
   designResult?: 'invalid' | 'unchanged' | 'discarded' | number;
   evidence?: Record<number, string>;
@@ -166,7 +169,7 @@ export function exportNotes(s: Session) {
   const design = designMarkdown(s, false);
   return ['# ' + plainText(s.title), ...(design ? ['## Working design', design] : []),
     '## Approved decisions', ...s.decisions.map(d => '- ' + plainText(d)),
-    '## Checkpoints', ...s.reviews.map(r => '### ' + r.action + '\n\n' + r.focus + '\n\n' + r.text),
+    '## Checkpoints', ...s.reviews.map(r => '### ' + r.action + '\n\n' + r.focus + '\n\n' + reviewText(r)),
     '## Transcript', ...s.turns.map((t, i) => line(s, t, i))].join('\n\n');
 }
 

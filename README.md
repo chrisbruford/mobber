@@ -146,22 +146,27 @@ Each session has one working document. Use **Design → Add item** to capture th
 
 1. Start a sample discussion and select **Checkpoint → Send to Claude**. If Claude proposes changes, open **Review design changes**. Expand a transcript reference to check the speaker, time and wording. A reference points to the current transcript and can still be a poor match.
 2. Edit the wording, leave the points you want checked and select **Apply**. That creates one version and dismisses unchecked suggestions. Close the review to defer it. Your draft and selections stay available from **Design** and **History**, even after reloading.
-3. Under **Transcript**, add a note, for example “We can only keep seven days of events. Use snapshots for longer outages.” Select **Ask Claude → Challenge → Send to Claude**. If you kept the original 30-day proposal, look for a revision showing the old and new wording. Responses vary. A checkpoint can also return just an answer.
-4. Open **Design → Version** to inspect changes or restore an earlier version. Restoring adds a new version, so you can reverse it. Approved decisions stay in the decision log throughout. Applying an edit or sharing a design never approves a decision.
+3. Select **Ask Claude → Challenge → Send to Claude**. You can do this straight after applying the checkpoint, even with zero new transcript lines. Claude returns up to three risks, each with a question and a suggested test.
+4. Close the answer. Use **Reopen** straight away or find it later in **History** in the same session, browser profile and port. Older challenges appear as one response because they were saved as free text.
+5. Choose **Add to risks** or **Add to open questions**, edit the wording, then select **Add to design**. Each addition creates a version and updates any live board. **Explore further** drafts an editable follow-up. Only **Send to Claude** sends it.
+6. **Dismiss** hides a challenge from the review and future slides. Use **Undo dismissal** to bring it back. The original stays in History. Dismissing leaves saved design items and any slide already on screen alone.
+7. Open **Design → Version** to inspect changes or restore an earlier version. Restoring adds a new version, so you can reverse it. Approved decisions stay in the decision log throughout. Applying an edit or sharing a design never approves a decision.
 
 If you correct a cited line or change an item that a suggestion would replace or remove, Mobber blocks that suggestion. Review the remaining changes or ask for a new checkpoint. Corrections leave previously accepted text alone. Check its sources and edit it if needed.
 
 ### What travels with the document
 
-Checkpoints and questions share the same Claude conversation. Both include the title, topic, current working design, approved decisions, task and focus. **Preview text** shows the outgoing text. The number beside it counts transcript lines since the last successful request, so a zero can still send the whole design. After the first reply you can choose how to continue.
+Checkpoints and questions continue the same Claude conversation by default. Both include the title, topic, current working design, approved decisions, task and focus. **Preview text** shows the outgoing text. The number beside it counts the transcript lines included in that request, so a zero can still send the whole design. After the first reply, open **Advanced context** to change what Claude sees.
 
-| Conversation | Transcript sent |
+| Conversation | What Claude sees alongside the design |
 | --- | --- |
-| Continue with Claude | New or corrected lines. Claude can still see earlier answers and proposals in this conversation. |
-| New · Design + new or edited lines | Start fresh with only new or corrected lines. Available once the design has a version. Useful when a long conversation has drifted. |
-| New · Full transcript | Start fresh with every line, for example after a failed resume or when you need to revisit the original evidence. |
+| Continue this conversation | Earlier exchanges in this conversation, plus new or edited lines. |
+| Fresh start with the design | Only new or edited lines. Useful for a second opinion once the design has a version. |
+| Fresh start with the full transcript | Every transcript line, without earlier Claude replies. Useful for revisiting the original discussion or recovering from a failed resume. |
 
-**Show on projector** in Design shares a snapshot of the current document and approved decisions. Share again to refresh it. The download icon beside **Design document** exports those same contents as Markdown. **Export** in the top bar also includes the transcript, checkpoint actions, focus text and answers. Neither file contains the revision history or the pending edit list.
+After a successful fresh start, follow-ups continue in the new conversation. You can still read earlier replies in **History**.
+
+**Show on projector** in Design shares a snapshot of the current document and approved decisions. Share again to refresh it. The download icon beside **Design document** exports those same contents as Markdown. **Export** in the top bar also includes the transcript, checkpoint actions, focus text and original answers, including dismissed challenges. Neither file contains the revision history or the pending edit list.
 
 ## Speaker names
 
@@ -191,7 +196,7 @@ Run `pnpm test` for session, checkpoint and document tests. Run `pnpm build` for
 
 For an optional browser walkthrough, install [agent-browser](https://github.com/vercel-labs/agent-browser) with Chromium and run `pnpm test:design`. It starts a separate local preview with a fictional discussion and scripted Claude replies. It checks editing, reload, a second checkpoint, restore, retry, discard and session isolation. It needs no microphone, speech models or Claude account.
 
-- `pnpm test:design --screenshots` saves five operator screenshots and a projector view in `.mobber/tour/`.
+- `pnpm test:design --screenshots` saves operator and projector views in `.mobber/tour/`, including the context choices and challenge review.
 - `pnpm test:design --record` records the walkthrough in `.mobber/tour/design.mp4` and requires ffmpeg.
 
 See [Working on Mobber](AGENTS.md) for testing guidance and the shared project skills.

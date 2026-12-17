@@ -109,7 +109,7 @@ window.addEventListener('beforeunload', event => {
       <Board :board operator :reviewing :can-open-example="!busy" @example="switchTo('example')"
         @edit="desk?.editItem($event)" @decide="desk?.recordDecision()"
         @topic="topic = session.topic ?? ''; topicDialog?.showModal()" />
-      <Desk ref="desk" :key="session.id" :session @audio-busy="audioBusy = $event" @capture="capture = $event"
+      <Desk ref="desk" :key="session.id" :session :save-failed @audio-busy="audioBusy = $event" @capture="capture = $event"
         @busy="reviewing = $event" @show="show" @download="download(true)"/>
     </div>
   </main>
