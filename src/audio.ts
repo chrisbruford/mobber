@@ -1,4 +1,5 @@
-import { onBeforeUnmount, onMounted, reactive, ref, type Ref } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref, shallowRef, type Ref } from 'vue';
+import { recentBatches, type Batch } from './diagnostics.ts';
 import { speakerId, type Session, type Turn } from './session.ts';
 import { labels, newInput, take, unpack, type Mode, type Source } from './streams.ts';
 
@@ -11,6 +12,8 @@ export function useAudio(session: Ref<Session>) {
   const starting = ref(false);
   const pending = ref(0);
   const engine = ref('');
+  const residentBytes = ref<number>();
+  const batches = shallowRef<Batch[]>([]);
   const error = ref('');
   const inputs = reactive({ mic: newInput(), call: newInput() });
   const sources = ref<Source[]>(['mic']);
@@ -50,6 +53,7 @@ export function useAudio(session: Ref<Session>) {
       return turns;
     }
     engine.value = data.engine ?? '';
+    residentBytes.value = data.residentBytes;
     if (data.warning) error.value = data.warning;
     for (const part of data.turns) {
       const text = speechText(part.text);
@@ -68,19 +72,27 @@ export function useAudio(session: Ref<Session>) {
     const start = offset;
     const clips = sources.value.map(source => ({ source, samples: take(inputs[source].frames, count) }));
     if (cancelled) return;
-    offset += Math.max(...clips.map(c => c.samples.length)) / 16000;
+    // Parallel inputs cover the same meeting time, even though we send them serially.
+    const audio = Math.max(...clips.map(c => c.samples.length)) / 16000;
+    offset += audio;
+    const end = offset;
     const voiced = clips.filter(c => c.samples.length >= 4000 && c.samples.some(x => Math.abs(x) > 0.003));
     if (!voiced.length) {
       if (intro) introError.value = 'No voice detected. Check the selected source and try again.';
       return;
     }
     const s = session.value;
+    const ahead = pending.value;
+    const queued = performance.now();
     pending.value++;
     queue = queue.then(async () => {
+      const started = performance.now();
+      let lost = false;
       const turns: Turn[] = [];
       for (const { source, samples } of voiced) {
         try { turns.push(...await send(s, source, samples, start, intro)); }
         catch (e) {
+          lost = true;
           const message = e instanceof Error ? e.message : 'Transcription failed.';
           if (intro) introError.value = message;
           else {
@@ -91,6 +103,12 @@ export function useAudio(session: Ref<Session>) {
       }
       // Only order this window. A checkpoint may already cite earlier line numbers.
       s.turns.push(...turns.sort((a, b) => a.time - b.time));
+      if (!intro && !lost) {
+        const processing = (performance.now() - started) / 1000;
+        batches.value = [...recentBatches(batches.value, end), {
+          end, audio, ahead, processing, wait: (started - queued) / 1000, factor: processing / audio,
+        }];
+      }
     }).finally(() => { pending.value--; });
   }
 
@@ -232,5 +250,5 @@ export function useAudio(session: Ref<Session>) {
     pause();
   }
 
-  return { start, pause, recording, starting, pending, engine, error, inputs, sources, active, sampleSeconds, introError, cancel };
+  return { start, pause, recording, starting, pending, engine, residentBytes, batches, error, inputs, sources, active, sampleSeconds, introError, cancel };
 }

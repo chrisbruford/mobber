@@ -4,6 +4,8 @@
 
 Mobber gives engineers a [shared design board](#the-room-board) on the projector and a private operator view on one laptop. It transcribes locally, tracks speakers and keeps a [living design document](#living-design-document). The team decides when to invite Claude into the discussion.
 
+Proposed experiments include [a local facilitator for design sessions](local-llm.md) and [conversation branching](conversation-branching.md).
+
 ## Quick start
 
 Only the operator needs to install Mobber. **For live transcription, use an Apple silicon Mac with macOS 14 or newer.** The speech worker uses Apple Core ML. You can try the sample discussion and type notes without downloading speech models, signing in to Claude or connecting a second screen.
@@ -95,6 +97,14 @@ In a new session, select **Try a sample discussion → Checkpoint → Preview te
 | Speech is unavailable | Stop the server, rerun `pnpm speech` and check for download or build errors. Run `pnpm start` after setup succeeds. |
 | Claude won't start | Check `claude auth status --text` in the terminal that starts Mobber. Use your Claude subscription login. The app skips API-key authentication. |
 | The projector window doesn't open | Allow pop-ups for the local site. Set the second display to extend your desktop, then move the new window onto it. |
+
+### Check transcription performance
+
+Select the floating **Geeks** button in the bottom-right corner of the operator window. The panel opens above it. Press Escape to close it. The panel tracks successful speech batches over the last 30 minutes of recording, even while closed. Reloading or switching sessions clears the measurements. They stay out of the projector, saved sessions, exports and Claude requests.
+
+- **Real-time factor** divides processing time by the batch’s audio duration. Processing both inputs in 1.5 seconds for the same 10 seconds of conversation gives 0.15×. Processing includes local requests and speaker matching. It excludes the time spent collecting audio and waiting in the queue. **P95** shows the 95th percentile across recent batches. Model startup and short batches on pause can cause spikes.
+- **Pending** counts unfinished batches, including the one being processed. **Queue depth** shows how many batches were ahead of each new one. Each bar represents one batch, oldest first. Sustained factors above 1× or increasing queue waits indicate that transcription is falling behind.
+- **Worker memory** is the speech process’s resident memory at its last response. If an older worker shows a dash, run `pnpm speech` after finishing the session and stopping the server, then restart Mobber.
 
 ### Using Whisper
 
