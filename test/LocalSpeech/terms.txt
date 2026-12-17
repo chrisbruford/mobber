@@ -1,0 +1,20 @@
+webhook
+idempotency
+deduplicate
+API
+outbox
+Postgres
+Redis
+Kafka
+Kubernetes
+GitHub
+backoff
+dead letter queue
+optimistic concurrency
+distributed tracing
+Mobber
+WhisperKit
+SpeakerKit
+OpenTelemetry
+Terraform
+GraphQL

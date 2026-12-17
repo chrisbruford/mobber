@@ -1,0 +1,79 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { checkpoint } from './claude.ts';
+import { introducedSpeakers, transcribe } from './speech.ts';
+
+const host = '127.0.0.1';
+const port = Number(process.env.PORT || 4317);
+const address = host + ':' + port;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const types: Record<string,string> = { js:'text/javascript', css:'text/css', html:'text/html', svg:'image/svg+xml' };
+let reviewing = false;
+
+createServer(async (req, res) => {
+  function fail(status: number, error: string) {
+    res.statusCode = status;
+    res.end(JSON.stringify({ error }) + '\n');
+  }
+  res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'; form-action 'none'");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.headers.host !== address) return fail(403, 'Use the local Mobber URL.');
+  const path = req.url ?? '';
+  if (req.method === 'GET') {
+    if (path === '/speakers') {
+      const id = req.headers['x-session'];
+      if (typeof id !== 'string' || !uuid.test(id)) return fail(400, 'Invalid session.');
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify(introducedSpeakers(id)));
+    }
+    const file = path === '/' ? '/index.html' : path;
+    if (!/^\/(?:index\.html|mic\.js|mark\.svg|assets\/[\w-]+\.(?:js|css))$/.test(file)) return fail(404, 'Not found');
+    try {
+      const data = await readFile('dist' + file);
+      res.setHeader('Content-Type', types[file.split('.').pop()!]! + '; charset=utf-8');
+      res.end(data);
+    } catch { fail(404, 'Run pnpm build.'); }
+    return;
+  }
+  if (req.method !== 'POST' || req.headers.origin !== 'http://' + address || req.headers['x-mobber'] !== '1') {
+    return fail(403, 'Local operator requests only.');
+  }
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 16000 * 4 * 25) return fail(413, 'Input is too long. Try a shorter excerpt.');
+      chunks.push(chunk);
+    }
+    const body = Buffer.concat(chunks);
+    if (path === '/speech' || path === '/speakers') {
+      const id = req.headers['x-session'];
+      if (!body.length || body.length % 4 || typeof id !== 'string' || !uuid.test(id)) return fail(400, 'Invalid audio request.');
+      const speaker = path === '/speakers' ? req.headers['x-speaker'] : undefined;
+      if (path === '/speakers' && (typeof speaker !== 'string' || !uuid.test(speaker))) {
+        return fail(400, 'Invalid speaker.');
+      }
+      return res.end(JSON.stringify(await transcribe(id, body, typeof speaker === 'string' ? speaker : undefined)));
+    }
+    if (path !== '/checkpoint') return fail(404, 'Not found');
+    if (reviewing) return fail(409, 'A checkpoint is already running.');
+    const { prompt, session } = JSON.parse(body.toString()) ?? {};
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 200000 ||
+        (session !== undefined && (typeof session !== 'string' || !uuid.test(session)))) {
+      return fail(400, 'Invalid checkpoint or too much text for one checkpoint.');
+    }
+    reviewing = true;
+    const controller = new AbortController();
+    res.on('close', () => controller.abort());
+    res.setHeader('Content-Type', 'application/x-ndjson');
+    try {
+      for await (const event of checkpoint(prompt, session, controller.signal)) res.write(JSON.stringify(event) + '\n');
+      res.end();
+    } finally { reviewing = false; }
+  } catch (error) {
+    if (!res.destroyed) fail(500, error instanceof Error && !(error instanceof SyntaxError) ? error.message : 'Invalid response or request.');
+  }
+}).listen(port, host, () => console.log('Mobber ready at http://' + address));

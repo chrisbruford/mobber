@@ -1,0 +1,6 @@
+node_modules/
+dist/
+speech/.build/
+.mobber/
+chat.m
+.DS_Store

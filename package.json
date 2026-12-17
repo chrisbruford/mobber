@@ -1,0 +1,28 @@
+{
+  "name": "mobber",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "speech": "swift build --package-path speech -c release && python3 speech/fetch.py && speech/.build/release/MobberSpeech --setup",
+    "build": "vue-tsc --noEmit && vite build",
+    "start": "pnpm build && node server.ts",
+    "test": "node --test test/*.test.ts",
+    "test:speech": "node test/speech.check.ts"
+  },
+  "dependencies": {
+    "vue": "3.5.47",
+    "@lucide/vue": "^1.0.0",
+    "markdown-it": "^14.1.0"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.1.2",
+    "@types/node": "26.6.5",
+    "@vitejs/plugin-vue": "6.0.10",
+    "typescript": "6.0.3",
+    "vite": "8.3.8",
+    "vue-tsc": "3.3.13"
+  }
+}
