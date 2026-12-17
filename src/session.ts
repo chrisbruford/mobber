@@ -1,4 +1,8 @@
+import { commitDesign, designItems, designMarkdown, parseSuggestions, plainText, type Revision, type Suggestion } from './design.ts';
+
 export const actions = {
+  Checkpoint: 'Bring the room up to date in at most three short bullets and 60 words total. Cover what changed since the last checkpoint, any contradiction and the single most useful question to discuss next. Skip speaker-by-speaker recaps. Propose supported design updates separately. Do not infer agreement.',
+  'Ask Claude': 'Answer the operator’s question using the current design and discussion. Treat explored alternatives as proposals.',
   Summarise: 'Summarise the discussion, constraints, competing proposals and open questions.',
   Challenge: 'Rank up to three concrete risks in the design and suggest how we could test each.',
   Prototype: 'Sketch a small disposable prototype in a code block and give a test case. Never execute it.',
@@ -7,16 +11,27 @@ export const actions = {
 
 export type Action = keyof typeof actions;
 export interface Turn { speaker: string; text: string; time: number; sent?: string }
-export interface Review { action: Action; focus: string; text: string; time: number }
+export interface Review {
+  action: Action;
+  focus: string;
+  text: string;
+  time: number;
+  suggestions?: Suggestion[];
+  designResult?: 'invalid' | 'unchanged' | 'discarded' | number;
+  evidence?: Record<number, string>;
+}
 export interface Session {
   id: string;
   title: string;
+  topic?: string;
   seconds: number;
   names: Record<string, string>;
   turns: Turn[];
   reviews: Review[];
   decisions: string[];
+  design?: Revision[];
   claude?: string;
+  omittedLines?: number[];
 }
 
 export function newSession(title = 'Untitled session'): Session {
@@ -77,25 +92,80 @@ export function transcriptBlocks(s: Session) {
   return blocks;
 }
 
-function line(s: Session, t: Turn, i: number) {
+export function line(s: Session, t: Turn, i: number) {
   return '#' + (i + 1) + ' [' + timestamp(t.time) + '] ' + speakerName(s, t) + ': ' + t.text;
 }
 
-export function prepare(s: Session, action: Action, focus: string, fresh: boolean) {
+export function finishReview(s: Session, review: Review, request: ReturnType<typeof prepare>, changes: unknown) {
+  const suggestions = parseSuggestions(changes, request.items, request.sent.length);
+  if (!suggestions || suggestions.some(c => c.sources.some(n => request.omitted.has(n)))) review.designResult = 'invalid';
+  else if (suggestions.length) {
+    review.suggestions = suggestions;
+    review.evidence = {};
+    for (const { sources } of suggestions) {
+      for (const n of sources) review.evidence[n] = request.sent[n - 1]!;
+    }
+  } else review.designResult = 'unchanged';
+  request.sent.forEach((text, i) => { s.turns[i]!.sent = text; });
+  s.omittedLines = [...request.omitted];
+  s.reviews.unshift(review);
+}
+
+export function changedSource(s: Session, review: Review, suggestion: Suggestion) {
+  return suggestion.sources.some(n => {
+    const turn = s.turns[n - 1];
+    const original = review.evidence?.[n];
+    return original && (!turn || line(s, turn, n - 1) !== original);
+  });
+}
+
+export function dismissSuggestions(review: Review) {
+  delete review.suggestions;
+  delete review.evidence;
+  review.designResult = 'discarded';
+}
+
+export function applySuggestions(s: Session, review: Review) {
+  const selected = review.suggestions?.filter(i => i.selected) ?? [];
+  if (selected.some(i => changedSource(s, review, i))) return 'A transcript source changed. Deselect that change to continue.';
+  const error = commitDesign(s, review.action, selected);
+  if (!error) {
+    dismissSuggestions(review);
+    review.designResult = s.design?.length;
+  }
+  return error;
+}
+
+export type Context = 'continue' | 'all' | 'design';
+
+export function prepare(s: Session, action: Action, focus: string, context: Context = 'continue') {
+  const items = designItems(s);
   const sent = s.turns.map((turn, i) => line(s, turn, i));
-  const changes = sent.filter((text, i) => fresh || text !== s.turns[i]?.sent);
+  // After a compact restart, some previously sent lines are absent from this conversation.
+  const omitted = new Set(context === 'continue' ? s.omittedLines : []);
+  const changes = sent.filter((text, i) => {
+    const include = context === 'all' || text !== s.turns[i]?.sent;
+    if (include) omitted.delete(i + 1);
+    else if (context === 'design') omitted.add(i + 1);
+    return include;
+  });
   const prompt = [
     'Session: ' + s.title,
+    ...(s.topic ? ['Discussing now: ' + JSON.stringify(s.topic)] : []),
+    'Current working design (complete, unapproved). Item numbers apply to this checkpoint only.',
+    JSON.stringify(items.map(({ section, text }, i) => ({ item: i + 1, section, text }))),
     'Current approved decisions (complete list):\n' + (s.decisions.join('\n') || 'None'),
     'Quoted transcript. A repeated line number replaces its previous version.',
     JSON.stringify(changes),
     'Operator task: ' + actions[action], focus.trim(),
   ].join('\n\n');
-  return { prompt, sent, count: changes.length, session: fresh ? undefined : s.claude };
+  return { prompt, sent, items, omitted, count: changes.length, session: context === 'continue' ? s.claude : undefined };
 }
 
 export function exportNotes(s: Session) {
-  return ['# ' + s.title, '## Approved decisions', ...s.decisions.map(d => '- ' + d),
+  const design = designMarkdown(s, false);
+  return ['# ' + plainText(s.title), ...(design ? ['## Working design', design] : []),
+    '## Approved decisions', ...s.decisions.map(d => '- ' + plainText(d)),
     '## Checkpoints', ...s.reviews.map(r => '### ' + r.action + '\n\n' + r.focus + '\n\n' + r.text),
     '## Transcript', ...s.turns.map((t, i) => line(s, t, i))].join('\n\n');
 }

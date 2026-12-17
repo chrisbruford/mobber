@@ -3,9 +3,10 @@ import { computed, nextTick, ref, toRef, watch } from 'vue';
 import { ArrowUp, AudioLines, Check, ChevronDown, FileText, Mic, Pause, Pencil, Play, ShieldCheck, Users, X } from '@lucide/vue';
 import { useAudio } from './audio';
 import { assignSpeaker, nameVoice, numberedVoice, speakerName, timestamp, transcriptBlocks, type Session, type Turn } from './session';
+import type { Capture } from './board';
 
-const props = defineProps<{ session: Session }>();
-const emit = defineEmits<{ busy: [value: boolean] }>();
+const props = defineProps<{ session: Session; expanded: boolean }>();
+const emit = defineEmits<{ busy: [value: boolean]; capture: [value: Capture] }>();
 const { start, pause, recording, starting, pending, engine, levels, error, silent,
   active, sampleSeconds, introError, cancelIntro } = useAudio(toRef(props, 'session'));
 const busy = computed(() => recording.value || starting.value || !!pending.value);
@@ -15,6 +16,8 @@ const introName = ref('');
 const participant = ref<HTMLInputElement>();
 const enrolled = computed(() => [...new Set(active.value.map(id => props.session.names[id]).filter(Boolean))]);
 const introOpen = ref(false);
+watch(() => recording.value ? (introOpen.value ? 'Introducing' : 'Recording') : props.session.seconds ? 'Paused' : 'Mic off',
+  value => emit('capture', value), { immediate: true });
 function openIntroductions() {
   introName.value = '';
   introError.value = '';
@@ -140,34 +143,32 @@ watch([() => props.session.turns.length, pending], async () => {
 </script>
 
 <template>
-  <section class="panel conversation" aria-label="Conversation">
-    <div class="capture" :class="{ recording }">
-      <div class="row">
-        <h2><AudioLines />Transcript</h2>
-        <span class="clock">{{ timestamp(session.seconds) }}</span>
-      </div>
-      <div class="audio-row">
-        <button :disabled="starting" class="record" @click="capture">
-          <Pause v-if="recording"/><Mic v-else/>
-          {{ introOpen && recording ? 'Introducing' : recording ? 'Pause' : starting ? 'Connecting…' : session.seconds ? 'Resume' : 'Start recording' }}
-        </button>
-        <svg class="meter" viewBox="0 0 340 56" preserveAspectRatio="none" aria-hidden="true">
-          <line v-for="(level,i) in levels" :key="i" :x1="i*5+2" :x2="i*5+2"
-            :y1="26 - 24*level" :y2="30 + 24*level"/>
-        </svg>
-      </div>
-      <div class="audio-info" role="status">
-        <span v-if="recording" class="live">Recording</span>
-        <span v-else-if="session.seconds">Paused</span>
-        <span v-if="pending && !introOpen">Transcribing {{ pending > 1 ? '('+pending+')' : '…' }}</span>
-        <span v-else><ShieldCheck />{{ engine ? 'Local · ' + engine : 'Local transcription' }}</span>
-        <button class="introduce" :disabled="busy" @click="openIntroductions">
-          <Users />{{ enrolled.length ? 'Speakers (' + enrolled.length + ')' : 'Introduce speakers' }}
-        </button>
-      </div>
+  <div class="capture" :class="{ recording }">
+    <div class="audio-row">
+      <button :disabled="starting" class="record" @click="capture">
+        <Pause v-if="recording"/><Mic v-else/>
+        {{ introOpen && recording ? 'Introducing' : recording ? 'Pause' : starting ? 'Connecting…' : session.seconds ? 'Resume' : 'Start recording' }}
+      </button>
+      <svg class="meter" viewBox="0 0 340 56" preserveAspectRatio="none" aria-hidden="true">
+        <line v-for="(level,i) in levels" :key="i" :x1="i*5+2" :x2="i*5+2"
+          :y1="26 - 24*level" :y2="30 + 24*level"/>
+      </svg>
+      <span class="clock">{{ timestamp(session.seconds) }}</span>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="recording && silent" role="alert">No audio detected. Check your microphone and input level.</p>
+    <div class="audio-info" role="status">
+      <span v-if="recording" class="live">Recording</span>
+      <span v-else-if="session.seconds">Paused</span>
+      <span v-if="pending && !introOpen">Transcribing {{ pending > 1 ? '('+pending+')' : '…' }}</span>
+      <span v-else><ShieldCheck />{{ engine ? 'Local · ' + engine : 'Local transcription' }}</span>
+      <button class="introduce" :disabled="busy" @click="openIntroductions">
+        <Users />{{ enrolled.length ? 'Speakers (' + enrolled.length + ')' : 'Introduce speakers' }}
+      </button>
+    </div>
+  </div>
+  <p v-if="error" role="alert">{{ error }}</p>
+  <p v-else-if="recording && silent" role="alert">No audio detected. Check your microphone and input level.</p>
+  <slot />
+  <section v-show="expanded" class="conversation" aria-label="Conversation">
     <div ref="list" class="feed">
       <div v-if="!session.turns.length" class="empty">
         <div class="illustration" aria-hidden="true">
@@ -234,7 +235,7 @@ watch([() => props.session.turns.length, pending], async () => {
   </dialog>
   <dialog ref="consent" aria-labelledby="capture-title">
     <h2 id="capture-title">Ready to record?</h2>
-    <p>Check everyone agrees. Audio is processed on this Mac and discarded after transcription. Text stays in this browser until you send a checkpoint to Claude.</p>
+    <p>Check everyone agrees. Audio is processed on this Mac and discarded after transcription. Transcript text stays in this browser until you send it to Claude.</p>
     <div class="row">
       <button class="plain" @click="consent?.close()">Cancel</button>
       <button class="primary" @click="consent?.close(); start()"><Mic />Start microphone</button>
