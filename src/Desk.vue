@@ -1,24 +1,34 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
-import { ArrowLeft, Check, ChevronRight, CircleCheck, ClipboardList, CodeXml, FilePenLine, FileText, History, ListFilter, MonitorUp, Plus, ScanSearch, Send, Square, X } from '@lucide/vue';
+import { AudioLines, Check, ChevronRight, CircleCheck, ClipboardList, CodeXml, FilePenLine, FileText, History, ListFilter, MessageSquare, MonitorUp, Plus, ScanSearch, Send, Square, X } from '@lucide/vue';
 import { actions, finishReview, prepare, type Action, type Context, type Review, type Session, type Slide } from './session';
 import Design from './Design.vue';
+import Transcript from './Transcript.vue';
+import { flowSteps, type Capture } from './board';
+import { designItems, type Section } from './design';
 import DesignReview from './DesignReview.vue';
 import Markdown from './Markdown.vue';
 
 const props = defineProps<{ session: Session }>();
-const emit = defineEmits<{ busy: [value: boolean]; show: [slide: Slide]; download: [] }>();
+const emit = defineEmits<{ busy: [value: boolean]; audioBusy: [value: boolean]; capture: [value: Capture]; show: [slide: Slide]; download: [] }>();
 const tools = [
   { label: 'Summarise', icon: ListFilter, info: 'Key ideas and open questions' },
   { label: 'Challenge', icon: ScanSearch, info: 'Risks and hidden assumptions' },
   { label: 'Prototype', icon: CodeXml, info: 'A small, testable code example' },
   { label: 'Draft ADR', icon: FilePenLine, info: 'An architecture decision record' },
 ] as const;
-const mode = ref<'new' | 'history' | 'decisions' | 'review' | 'design'>('new');
+const mode = ref<'transcript' | 'new' | 'history' | 'decisions' | 'review' | 'design'>('transcript');
+const design = ref<InstanceType<typeof Design>>();
+const question = ref<HTMLTextAreaElement>();
 const proposed = ref<Review>();
 const changeCount = computed(() => props.session.reviews.reduce((sum, r) => sum + (r.suggestions?.length ?? 0), 0));
-const action = ref<Action>('Summarise');
-const focus = ref('');
+const action = ref<Action>('Checkpoint');
+const drafts = ref({ checkpoint: '', question: '' });
+const draft = computed(() => action.value === 'Checkpoint' ? 'checkpoint' : 'question');
+const focus = computed({
+  get: () => drafts.value[draft.value],
+  set: text => { drafts.value[draft.value] = text; },
+});
 const context = ref<Context>('continue');
 const review = ref<Review>();
 const error = ref('');
@@ -30,11 +40,26 @@ const preview = ref<HTMLDialogElement>();
 const request = computed(() => prepare(props.session, action.value, focus.value, context.value));
 let controller: AbortController;
 
+function compose(task: 'Checkpoint' | 'Ask Claude') {
+  action.value = task;
+  mode.value = 'new';
+  error.value = '';
+  void nextTick(() => question.value?.focus());
+}
+
+function editItem(section: Section) {
+  mode.value = 'design';
+  const flow = section === 'architecture'
+    ? designItems(props.session).findLast(i => i.section === section && flowSteps(i.text)) : undefined;
+  void nextTick(() => design.value?.edit(section, flow));
+}
+defineExpose({ editItem, recordDecision: () => dialog.value?.showModal() });
+
 async function run() {
   const s = props.session;
   const snapshot = request.value;
   const { prompt, session } = snapshot;
-  if (running.value) return;
+  if (running.value || (action.value === 'Ask Claude' && !focus.value.trim())) return;
   running.value = true;
   emit('busy', true);
   error.value = '';
@@ -93,29 +118,33 @@ function showDesign() {
 
 <template>
   <section class="panel desk" aria-label="Design checkpoints">
-    <nav aria-label="Design workspace">
-      <button :disabled="running" :aria-pressed="mode === 'new' || mode === 'review'" @click="mode='new'"><ClipboardList />Checkpoint</button>
-      <button ref="designTab" :disabled="running" :aria-pressed="mode === 'design'" @click="mode='design'"><FileText />Design
-        <small v-if="changeCount" class="count" :aria-label="changeCount + ' pending changes'">{{ changeCount }}</small>
-      </button>
-      <button :disabled="running" :aria-pressed="mode === 'history'" @click="mode='history'"><History />History <small v-if="session.reviews.length">{{ session.reviews.length }}</small></button>
-      <button :disabled="running" :aria-pressed="mode === 'decisions'" @click="mode='decisions'"><CircleCheck />Decisions <small v-if="session.decisions.length">{{ session.decisions.length }}</small></button>
-    </nav>
+    <Transcript :session :expanded="mode === 'transcript'" @busy="emit('audioBusy', $event)" @capture="emit('capture', $event)">
+      <nav aria-label="Design workspace">
+        <button :disabled="running" :aria-pressed="mode === 'transcript'" @click="mode='transcript'"><AudioLines />Transcript</button>
+        <button ref="designTab" :disabled="running" :aria-pressed="mode === 'design'" @click="mode='design'"><FileText />Design
+          <small v-if="changeCount" class="count" :aria-label="changeCount + ' pending changes'">{{ changeCount }}</small>
+        </button>
+        <button :disabled="running" :aria-pressed="mode === 'decisions'" @click="mode='decisions'"><CircleCheck />Decisions <small v-if="session.decisions.length">{{ session.decisions.length }}</small></button>
+        <button :disabled="running" :aria-pressed="mode === 'history'" @click="mode='history'"><History />History <small v-if="session.reviews.length">{{ session.reviews.length }}</small></button>
+      </nav>
+    </Transcript>
     <form v-if="mode === 'new'" class="task" @submit.prevent="run">
       <div class="task-content">
-        <h2>What should Claude do?</h2>
-        <div class="actions">
-          <button v-for="tool in tools" :key="tool.label" type="button" :aria-pressed="action === tool.label" @click="action = tool.label">
-            <component :is="tool.icon" />
-            <span><strong>{{ tool.label }}</strong><small>{{ tool.info }}</small></span>
-            <Check v-if="action === tool.label" class="tick" />
+        <div class="row">
+          <h2>{{ action === 'Checkpoint' ? 'Catch up the room' : 'Ask Claude' }}</h2>
+          <button class="icon" type="button" aria-label="Close request" @click="mode = 'transcript'"><X /></button>
+        </div>
+        <p v-if="action === 'Checkpoint'">Claude will review what changed, flag contradictions and suggest updates to the design. You choose what to keep.</p>
+        <div v-else class="actions">
+          <button v-for="tool in tools" :key="tool.label" type="button" :aria-pressed="action === tool.label"
+            :title="tool.info" @click="action = action === tool.label ? 'Ask Claude' : tool.label">
+            <component :is="tool.icon" />{{ tool.label }}
           </button>
         </div>
-        <label>Focus <small>Optional</small>
-          <textarea v-model="focus" rows="2" placeholder="What would you like the team to explore?"></textarea>
+        <label>{{ action === 'Ask Claude' ? 'Question' : 'Focus' }} <small v-if="action !== 'Ask Claude'">Optional</small>
+          <textarea ref="question" v-model="focus" rows="3" :placeholder="action === 'Checkpoint' ? 'Anything to pay particular attention to?' : 'How would replay work after a three-day outage?'" />
         </label>
-        <small v-if="request.items.length">Includes design v{{ session.design?.length }}. You review any proposed changes.</small>
-        <small v-else>Claude can suggest design changes. You choose what to keep.</small>
+        <small>Includes the current design, topic, decisions and {{ request.count }} transcript {{ request.count === 1 ? 'line' : 'lines' }}.</small>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="row metadata">
@@ -127,15 +156,15 @@ function showDesign() {
         <span v-else>New conversation</span>
         <button type="button" class="text" @click="preview?.showModal()">Preview text ({{ request.count }})</button>
       </div>
-      <button class="primary send" :disabled="!session.turns.length && !focus.trim() && !session.decisions.length && !request.items.length"><Send />Send to Claude</button>
+      <button class="primary send" :disabled="!focus.trim() && (action === 'Ask Claude' || (!session.turns.length && !session.topic && !session.decisions.length && !request.items.length))"><Send />Send to Claude</button>
     </form>
-    <Design v-else-if="mode === 'design'" :session @review="proposed = $event"
+    <Design ref="design" v-else-if="mode === 'design'" :session @review="proposed = $event"
       @project="project('Working design', $event)" @decide="dialog?.showModal()" @download="emit('download')" />
     <div v-else-if="mode === 'review' && review" class="stack">
       <div class="row">
         <h2>{{ review.action }}</h2>
         <button v-if="running" class="plain" @click="controller.abort()"><Square />Stop</button>
-        <button v-else class="text" @click="mode='new'"><ArrowLeft />New checkpoint</button>
+        <button v-else class="icon" aria-label="Close response" @click="mode='transcript'"><X /></button>
       </div>
       <div class="result">
         <p v-if="review.focus">{{ review.focus }}</p>
@@ -156,8 +185,8 @@ function showDesign() {
       </div>
     </div>
     <div v-else-if="mode === 'history'" class="stack">
-      <h2>Past checkpoints</h2>
-      <p v-if="!session.reviews.length">Your completed checkpoints will appear here.</p>
+      <h2>Session history</h2>
+      <p v-if="!session.reviews.length">Your checkpoints and questions will appear here.</p>
       <div class="result">
         <button v-for="r in session.reviews" :key="r.time" class="list-row" @click="review = r; mode='review'">
           <strong>{{ r.action }}</strong><span>{{ r.focus || r.text.slice(0,70) }}</span>
@@ -166,7 +195,7 @@ function showDesign() {
         </button>
       </div>
     </div>
-    <div v-else class="stack">
+    <div v-else-if="mode === 'decisions'" class="stack">
       <h2>Approved decisions</h2>
       <p v-if="!session.decisions.length">Record what the team agrees. Claude can propose decisions, but only you can approve them.</p>
       <button class="primary" @click="dialog?.showModal()"><Plus />Record decision</button>
@@ -176,6 +205,10 @@ function showDesign() {
           <button class="icon" title="Show on projector" aria-label="Show on projector" @click="project('Decision', item, true)"><MonitorUp /></button>
         </div>
       </div>
+    </div>
+    <div v-if="mode !== 'new' && !running" class="desk-actions">
+      <button class="primary" @click="compose('Checkpoint')"><ClipboardList />Checkpoint</button>
+      <button class="plain" @click="compose('Ask Claude')"><MessageSquare />Ask Claude</button>
     </div>
   </section>
   <DesignReview v-if="proposed" :session :review="proposed" @close="proposed = undefined" @applied="showDesign" />

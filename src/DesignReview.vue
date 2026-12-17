@@ -4,6 +4,8 @@ import { Check, Pencil, X } from '@lucide/vue';
 import { applySuggestions, changedSource, dismissSuggestions, type Review, type Session } from './session';
 import { designItems, maxItemLength, sections, stale, type Suggestion } from './design';
 import Sources from './Sources.vue';
+import Flow from './Flow.vue';
+import { flowSteps } from './board';
 
 const props = defineProps<{ session: Session; review: Review }>();
 const emit = defineEmits<{ close: []; applied: [] }>();
@@ -14,6 +16,7 @@ const discarding = ref(false);
 const error = ref('');
 const items = computed(() => designItems(props.session));
 const changes = computed(() => props.review.suggestions ?? []);
+const diagrams = computed(() => changes.value.map(c => c.section === 'architecture' && flowSteps(c.text)));
 const selected = computed(() => changes.value.filter(c => c.selected).length);
 function conflict(change: Suggestion) {
   if (changedSource(props.session, props.review, change)) return 'Transcript corrected since this checkpoint.';
@@ -65,6 +68,7 @@ function discard() {
         <textarea v-if="editing === change" v-focus v-model="change.text" :aria-label="sections[change.section] + ' change'"
           :maxlength="maxItemLength" rows="3" @input="change.selected = true" />
         <ins v-else-if="!change.remove">{{ change.text }}</ins>
+        <Flow v-if="diagrams[index] && change.selected" :steps="diagrams[index]" />
         <Sources :session :lines="change.sources" />
       </section>
     </div>

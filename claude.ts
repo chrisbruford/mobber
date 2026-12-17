@@ -11,6 +11,7 @@ Separately propose edits to the working design in changes. The current document 
 Use evidence from the numbered transcript, including corrections. Never treat your own proposals as evidence.
 Only include new or revised information. Leave unchanged items out and avoid duplicates. Return [] if nothing needs updating.
 Use one short plain-text point per edit. Keep architecture tentative, and put uncertainties under assumptions, risks or questions.
+When the discussion establishes a simple flow, propose it as one architecture item using only short component names separated by -> in flow order. Use 2 to 4 steps, up to 35 characters per name, and commas for up to 3 final destinations. Do not invent missing connections.
 Use target 0 to add, or the current item number to replace its text in the same section. To remove a contradicted or resolved item use its number and empty text.
 Cite supporting transcript line numbers in sources for every change. Never edit or add approved decisions.`;
 

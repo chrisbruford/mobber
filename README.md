@@ -2,7 +2,7 @@
 
 [Product vision](VISION.md) · What someone walking into a design session halfway through should see on the wall.
 
-Mobber helps an engineering team run a design session from one laptop. It transcribes the discussion locally, tracks speakers and keeps a [living design document](#living-design-document). At checkpoints, Claude can suggest edits for the operator to review. A separate projector window shows only what the operator shares.
+Mobber gives engineers a [shared design board](#the-room-board) on the projector and a private operator view on one laptop. It transcribes locally, tracks speakers and keeps a [living design document](#living-design-document). The team decides when to invite Claude into the discussion.
 
 ## Quick start
 
@@ -29,7 +29,7 @@ pnpm start
 
 Wait for `Mobber ready at http://127.0.0.1:4317`. Leave Terminal running and open [http://127.0.0.1:4317/](http://127.0.0.1:4317/) in Chrome on the same laptop. Use one operator tab.
 
-Select **Try a sample discussion**. You should see a transcript with three speakers. Try **Design → Add item** to capture a requirement by hand. Choose **Checkpoint → Summarise → Preview text** to inspect a checkpoint locally. Only **Send to Claude** sends it to Anthropic.
+Choose **Open example board → Share live board**. A second window shows an account service, an event bus and two consumers. Try **Edit flow** on the laptop. Add a third consumer and watch the preview, then save. The diagram on the projector should change. Choose **Clear screen** when you're finished. This rehearsal needs no Claude account or microphone.
 
 Press **Control+C** in Terminal to stop the server. To start it again, run `pnpm start` from the `mobber` folder. Run all remaining commands from that folder too.
 
@@ -64,7 +64,7 @@ claude auth status --text
 pnpm start
 ```
 
-In a new session, select **Try a sample discussion → Summarise → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply and any proposed design changes appear in the operator window. Mobber uses the signed-in subscription and requires no API key. Use a recent Claude Code release with structured output support. We tested with 2.1.350.
+In a new session, select **Try a sample discussion → Checkpoint → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply and any proposed design changes appear in the operator window. Mobber uses the signed-in subscription and requires no API key. Use a recent Claude Code release with structured output support. We tested with 2.1.350.
 
 ## Troubleshooting
 
@@ -90,31 +90,41 @@ MOBBER_WHISPER_MODEL=small.en pnpm start
 
 The experimental `medium.en` override works the same way and needs its own setup. To switch to the default models, run `pnpm speech` and `pnpm start` without the override.
 
+## The room board
+
+**Open example board** starts a separate, editable session with fictional decisions and a diagram. **Try a sample discussion** only adds three fictional speakers to an empty transcript. Use the latter to practise building the design from scratch.
+
+The left side of the laptop shows the board. Use the pencil beside **Discussing now** to set a topic or pick an open question. Use the plus buttons to record a decision, question or risk. The board highlights up to two entries per list. **Design** shows the full document, sources and version history.
+
+**Add flow** creates an architecture item. Type short names separated by arrows, for example `Account service -> Outbox -> Event bus -> Billing, CRM`. Use two to four steps, up to 35 characters per name and up to three final destinations. Mobber draws the most recently added matching flow. You can preview it before saving. With no flow, the board shows proposal text or the problem and other design context.
+
+**Share live board** opens the read-only projector and follows saved board changes, including restorations, approved decisions, the topic, recording status and last checkpoint time. Private notes, transcripts, drafts and suggested edits stay on the laptop. **Show on projector** temporarily replaces the board with the selected answer, document or decision. **Show board** resumes live sharing. **Clear screen** or switching sessions returns the projector to standby.
+
 ## Run a design session
 
-1. Edit the session title. Select **Try a sample discussion** for a rehearsal. Use **Sessions** to create a clean session for the meeting.
-2. Select **Projector** and move the new window onto the second screen. Only content you explicitly show appears there. **Clear screen** returns it to standby.
+1. Use **Sessions → New session** for the meeting. Edit the title, set a discussion topic and capture the problem or constraints you already know.
+2. Select **Share live board** and move the new window onto the second screen.
 3. Get agreement to record and check your team's policy on sharing design text. While paused, select **Introduce speakers**. Enter a distinct name, select **Record introduction** and have that person speak alone from their seat for about ten seconds. Wait for the tick, then repeat for each participant. Pick **Done**. The introductions are optional.
 4. Start recording. Watch the level meter. Entries arrive in batches of about 10–18 seconds plus processing time. **Pause** releases the mic and processes the last clip locally. Wait for pending clips before a checkpoint. You can also type or paste notes below the transcript.
-5. Choose a checkpoint, optionally give it a focus and select **Preview text**. **Send to Claude** streams the reply to the operator. A prototype is a code example for review. Mobber cannot run it.
-6. Review any proposed design changes. Use **Show on projector** when you want the room to see the answer or the working design. **Record decision → Approve decision** adds what the team agreed to the decision log.
+5. At a natural pause, select **Checkpoint** to recap changes and surface the next question. Or choose **Ask Claude** to explore a question in your own words, with shortcuts for **Summarise**, **Challenge**, **Prototype** and **Draft ADR**. You can use either independently. A prototype is a code example for review. Mobber cannot run it.
+6. Use **Preview text** to inspect the request. Only **Send to Claude** sends the context to Anthropic. Review proposed edits before applying them. **Record decision → Approve decision** adds what the team agreed to the decision log.
 
 ## Living design document
 
 Each session has one working document. Use **Design → Add item** to capture the problem, requirements, constraints, proposed architecture, assumptions, open questions and risks. Use the pencil to edit an item, move it to another section or remove it. All of this works without Claude.
 
-### Try two checkpoints
+### Try a checkpoint and a challenge
 
-1. Start a sample discussion and send **Summarise**. If Claude proposes changes, open **Review design changes**. Expand a transcript reference to check the speaker, time and wording. A reference points to the current transcript and can still be a poor match.
+1. Start a sample discussion and select **Checkpoint → Send to Claude**. If Claude proposes changes, open **Review design changes**. Expand a transcript reference to check the speaker, time and wording. A reference points to the current transcript and can still be a poor match.
 2. Edit the wording, leave the points you want checked and select **Apply**. That creates one version and dismisses unchecked suggestions. Close the review to defer it. Your draft and selections stay available from **Design** and **History**, even after reloading.
-3. Add a note to the transcript, for example “We can only keep seven days of events. Use snapshots for longer outages.” Send **Challenge**. If you kept the original 30-day proposal, look for a revision showing the old and new wording. Responses vary. A checkpoint can also return just an answer.
+3. Under **Transcript**, add a note, for example “We can only keep seven days of events. Use snapshots for longer outages.” Select **Ask Claude → Challenge → Send to Claude**. If you kept the original 30-day proposal, look for a revision showing the old and new wording. Responses vary. A checkpoint can also return just an answer.
 4. Open **Design → Version** to inspect changes or restore an earlier version. Restoring adds a new version, so you can reverse it. Approved decisions stay in the decision log throughout. Applying an edit or sharing a design never approves a decision.
 
 If you correct a cited line or change an item that a suggestion would replace or remove, Mobber blocks that suggestion. Review the remaining changes or ask for a new checkpoint. Corrections leave previously accepted text alone. Check its sources and edit it if needed.
 
 ### What travels with the document
 
-Every checkpoint includes the title, current working design, approved decisions, task and focus. **Preview text** shows the outgoing text. The number beside it counts transcript lines, so a zero can still send the whole design. After the first reply you can choose how to continue.
+Checkpoints and questions share the same Claude conversation. Both include the title, topic, current working design, approved decisions, task and focus. **Preview text** shows the outgoing text. The number beside it counts transcript lines since the last successful request, so a zero can still send the whole design. After the first reply you can choose how to continue.
 
 | Conversation | Transcript sent |
 | --- | --- |
@@ -143,7 +153,7 @@ Nemotron tracks up to eight voices across clips, including after **Pause** and *
 - The server listens on loopback. Microphone samples go to a local Swift process. Mobber does not save raw recordings. Speaker history and voice references stay in process memory until another session supplies audio or the process exits. After that, repeat introductions. Names and existing transcripts remain in browser storage.
 - Attribution is an estimate. A close match between two names can appear as **Unknown**. Short turns, similar voices, overlapping speech and changes of microphone position can still cause mistakes.
 - This POC uses English speech and the browser's default microphone. Rehearse with two people in the actual room. Check names and technical terms. Speech can be missed at clip boundaries. Unsaved audio is lost if the tab closes or processing fails.
-- Sessions, design versions, pending reviews and Claude session IDs use this browser's local storage. Space is limited. Export before clearing site data or if you see a save warning. Claude Code stores its own conversation history. Checkpoints send text to Anthropic and count against the signed-in account's usage. Claude runs only when the operator sends a checkpoint.
+- Sessions, design versions, pending reviews and Claude session IDs use this browser's local storage. Space is limited. Export before clearing site data or if you see a save warning. Claude Code stores its own conversation history. Checkpoints and questions send text to Anthropic and count against the signed-in account's usage. Claude runs only on request.
 - Vue 3 and TypeScript render the operator and projector views. The local Node server runs the speech worker and the installed Claude CLI with tools disabled. [Conversation branching](conversation-branching.md) is future work.
 
 ## Checks
@@ -152,7 +162,7 @@ Run `pnpm test` for session, checkpoint and document tests. Run `pnpm build` for
 
 For an optional browser walkthrough, install [agent-browser](https://github.com/vercel-labs/agent-browser) with Chromium and run `pnpm test:design`. It starts a separate local preview with a fictional discussion and scripted Claude replies. It checks editing, reload, a second checkpoint, restore, retry, discard and session isolation. It needs no microphone, speech models or Claude account.
 
-- `pnpm test:design --screenshots` saves five screenshots in `.mobber/tour/`.
+- `pnpm test:design --screenshots` saves five operator screenshots and a projector view in `.mobber/tour/`.
 - `pnpm test:design --record` records the walkthrough in `.mobber/tour/design.mp4` and requires ffmpeg.
 
 See [Working on Mobber](AGENTS.md) for testing guidance and the shared project skills.

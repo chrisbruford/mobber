@@ -45,38 +45,36 @@ button.primary:hover:enabled { background: #3526b5 }
 .row { justify-content: space-between; flex-wrap: wrap }
 .spacer { flex: 1 }
 .bar {
-  height: 70px; padding: 0 max(4vw, (100vw - 1400px) / 2); background: white;
+  height: 70px; padding: 0 max(2.5vw, (100vw - 1580px) / 2); background: white;
   border-bottom: 1px solid var(--line);
 }
 .brand { font-size: 23px; font-weight: 730; letter-spacing: -.95px; gap: 10px }
 .brand img { width: 35px }
 .bar .brand { padding-right: 24px; margin-right: 2px; border-right: 1px solid var(--line) }
-.workspace { margin: auto; width: min(92%, 1400px); padding-bottom: 28px }
-.title { height: 88px; justify-content: space-between }
+.workspace { margin: auto; width: min(95%, 1580px); padding-bottom: 28px }
+.title { height: 78px; justify-content: space-between }
 .title input:not([type=checkbox]) {
   font-size: clamp(24px, 2.2vw, 33px); font-weight: 660; letter-spacing: -.95px;
-  padding: 2px 6px; margin: 0 0 0 -6px; width: min(28ch,70%); border-color: transparent;
+  padding: 2px 6px; margin: 0 0 0 -6px; width: min(42ch,70%); border-color: transparent;
   background: transparent;
 }
 .title input:hover, .title input:focus { background: white; border-color: var(--line) }
 .saved { display: inline-flex; align-items: center; gap: 8px }
 .saved i, .live::before { content: ''; display: inline-block; width: 7px; height: 7px; background: #16806b; border-radius: 50% }
-.columns { align-items: stretch; gap: 24px; height: max(618px, 100dvh - 190px) }
+.columns { align-items: stretch; gap: 24px; height: max(618px, 100dvh - 176px) }
 .panel {
   display: flex; flex-direction: column; min-width: 0;
   background: white; border: 1px solid var(--line); border-radius: 18px;
   overflow: hidden; box-shadow: 0 3px 6px #2b345105;
 }
-.conversation { flex: 1.12 }
-.capture { background: #222944; color: white; padding: 23px 27px 20px }
-.capture h2 { font-size: 18px }
-.capture h2 svg { stroke: #b7b2ff; width: 22px; height: 22px }
+.conversation { display: flex; min-height: 0; flex-direction: column; flex: 1 }
+.capture { background: #222944; color: white; padding: 15px 20px }
 .clock, time { font-variant-numeric: tabular-nums }
 .clock { color: #e1e4ff; font-weight: 520; font-size: 16px; letter-spacing: .6px }
-.audio-row { gap: 24px; margin: 21px 0 15px }
-.record { padding: 12px 19px; white-space: nowrap; background: white; color: var(--ink); font-weight: 640 }
+.audio-row { gap: 14px; margin-bottom: 9px }
+.record { padding: 9px 14px; white-space: nowrap; background: white; color: var(--ink); font-weight: 640 }
 .record svg { stroke: var(--purple) }
-.meter { flex: 1; min-width: 0; height: 45px; stroke: #999ec7; stroke-width: 2.6; stroke-linecap: round }
+.meter { flex: 1; min-width: 0; height: 36px; stroke: #999ec7; stroke-width: 2.6; stroke-linecap: round }
 .recording .meter { stroke: #7de7d0 }
 .audio-info { color: #c1c7e3; font-size: 13px; gap: 6px 14px; flex-wrap: wrap }
 .audio-info span { gap: 6px }
@@ -145,24 +143,16 @@ button.primary:hover:enabled { background: #3526b5 }
 .compose { position: relative; margin: 12px 22px 22px }
 .compose textarea { padding-right: 56px; margin: 0; resize: none }
 .compose button { position: absolute; right: 12px; bottom: 12px }
-.desk { flex: 1 }
+.desk { flex: 0 0 clamp(370px, 33vw, 480px) }
 nav { gap: 18px; padding: 0 26px; border-bottom: 1px solid var(--line) }
-nav button { padding: 0 4px; height: 65px; border-radius: 0; color: var(--muted); border: 0; border-bottom: 3px solid transparent }
+nav button { padding: 0 4px; height: 50px; border-radius: 0; color: var(--muted); border: 0; border-bottom: 3px solid transparent }
 nav button[aria-pressed=true] { color: var(--purple); border-color: var(--purple) }
 nav small { font-size: 12px; color: inherit }
-.task, .stack { overflow: auto; padding: 25px 28px; display: flex; flex-direction: column; flex: 1; gap: 19px }
+.task, .stack { overflow: auto; padding: 16px 20px; display: flex; flex-direction: column; flex: 1; gap: 19px }
 .task h2 { font-size: 21px }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
-.actions button {
-  align-items: flex-start; flex-direction: column; text-align: left;
-  padding: 15px; position: relative; gap: 10px; border: 1px solid var(--line);
-  border-radius: 12px; background: #fff; justify-content: flex-start;
-}
-.actions button[aria-pressed=true] { border-color: #6155d7; background: #f4f3ff; box-shadow: inset 0 0 0 .5px var(--purple) }
-.actions button[aria-pressed=true] strong, .actions button[aria-pressed=true] svg { color: var(--purple) }
-.actions svg { width: 22px; height: 22px; color: #59617c }
-.actions strong { display: block; margin-bottom: 4px; font-size: 15px; font-weight: 620 }
-.actions .tick { position: absolute; top: 12px; right: 12px; width: 17px }
+.actions button { border: 1px solid var(--line); padding: 9px; gap: 6px }
+.actions button[aria-pressed=true] { color: var(--purple); background: var(--pale); border-color: var(--purple) }
 .metadata { row-gap: 0 }
 .metadata button { font-size: 13px; min-height: 22px }
 .send { min-height: 47px; font-size: 15px }
@@ -188,13 +178,6 @@ dialog::backdrop { background: #15193070 }
 dialog p { color: var(--muted) }
 dialog > * + *, dialog form > * + * { margin-top: 18px }
 [role=alert] { padding: 9px 16px; font-size: 14px; color: #982030; background: #fff0ef }
-.projector { background: #fff; min-height: 100dvh; padding: 4vh 7vw 12vh; font-size: clamp(23px, 2.3vw, 48px); line-height: 1.5 }
-.projector section { max-width: 65ch; margin: 7vh auto 0 }
-.projector section > p:first-child { color: var(--purple); font-size: .78em }
-.projector h1 { margin: .25em 0 .75em; font-size: 1.75em; letter-spacing: -.04em }
-.projector .decision { white-space: pre-wrap; font-size: 1.28em }
-.projector .waiting { text-align: center; margin-top: 26vh; color: var(--muted) }
-.waiting h1 { color: var(--ink) }
 @media (max-width: 1110px) {
   .columns { gap: 16px }
   .task, .stack { padding: 20px; gap: 15px }
@@ -208,7 +191,7 @@ dialog > * + *, dialog form > * + * { margin-top: 18px }
   .title { height: 64px }
   .columns { height: max(540px, 100dvh - 140px) }
   .workspace { padding-bottom: 16px }
-  .capture { padding-block: 16px }
+  .capture { padding-block: 12px }
   .audio-row { margin-block: 12px }
   .task, .stack { padding-block: 16px; gap: 12px }
   .actions button { padding-block: 11px; gap: 6px }
@@ -218,8 +201,7 @@ dialog > * + *, dialog form > * + * { margin-top: 18px }
 @media (max-width: 900px) {
   .columns { flex-direction: column; height: auto }
   .panel { flex: none }
-  .conversation { height: 640px }
-  .desk { min-height: 520px }
+  .desk { height: 690px }
   .result { max-height: 65vh }
   .title { height: 72px }
 }
@@ -232,7 +214,6 @@ dialog > * + *, dialog form > * + * { margin-top: 18px }
   .bar .plain span, .saved, nav button svg { display: none }
   .title input:not([type=checkbox]) { width: 100% }
   .panel { border-radius: 13px }
-  .conversation { height: 590px }
   .capture, .task, .stack { padding: 16px }
   .feed { padding: 0 16px }
   .compose { margin: 10px 14px 14px }

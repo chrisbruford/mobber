@@ -4,6 +4,8 @@ import { Check, ChevronRight, CircleCheck, Download, History, MonitorUp, Pencil,
 import { designItems, designMarkdown, maxItemLength, restoreDesign, saveItem, sectionKeys, sections, type Item, type Section } from './design';
 import { type Review, type Session } from './session';
 import Sources from './Sources.vue';
+import Flow from './Flow.vue';
+import { flowSteps } from './board';
 
 const props = defineProps<{ session: Session }>();
 const emit = defineEmits<{ review: [review: Review]; project: [text: string]; decide: []; download: [] }>();
@@ -17,6 +19,7 @@ const editor = ref<HTMLDialogElement>();
 const entry = ref<HTMLTextAreaElement>();
 const category = ref<Section>('problem');
 const text = ref('');
+const preview = computed(() => category.value === 'architecture' && flowSteps(text.value));
 const error = ref('');
 const removing = ref(false);
 const log = ref<HTMLDialogElement>();
@@ -32,6 +35,7 @@ function edit(section: Section, item?: Item) {
   editor.value?.showModal();
   void nextTick(() => entry.value?.focus());
 }
+defineExpose({ edit });
 function save() {
   if (!removing.value && !text.value.trim()) return;
   error.value = saveItem(props.session, category.value, removing.value ? '' : text.value, editing.value) ?? '';
@@ -108,7 +112,13 @@ function restore(version: number) {
               <option v-for="key in sectionKeys" :key="key" :value="key">{{ sections[key] }}</option>
             </select>
           </label>
-          <label>Design item<textarea ref="entry" rows="4" v-model="text" :maxlength="maxItemLength" required /></label>
+          <label>Design item<textarea ref="entry" :rows="category === 'architecture' ? 2 : 4" v-model="text" :maxlength="maxItemLength" required /></label>
+          <Flow v-if="preview" :steps="preview" />
+          <p v-else-if="category === 'architecture'">
+            <strong v-if="/→|-&gt;/.test(text)">This will appear as text. </strong>
+            Draw up to four steps with arrows and up to three destinations separated by commas.
+            Try <strong>Account service -&gt; Event bus -&gt; Billing, CRM</strong>.
+          </p>
           <Sources v-if="editing" :session :lines="editing.sources" />
         </template>
         <p v-else>{{ editing?.text }}</p>

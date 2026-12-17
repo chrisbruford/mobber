@@ -7,7 +7,9 @@ description: Rehearse Mobber's design workflow and capture repeatable operator s
 
 From the project root, use Node 24+, pnpm 10, agent-browser and its Chromium browser. Install project dependencies with `pnpm install --frozen-lockfile` if needed.
 
-Run `pnpm test:design` for the interaction check. Add `--screenshots` to save five PNGs under `.mobber/tour/`. The script builds in `.mobber/ui/`, serves a separate loopback preview, supplies fictional checkpoint replies and closes its own browser session. It needs neither a microphone nor Claude credentials. It tests the Vue client. It cannot validate live recognition or the Claude CLI.
+Run `pnpm test:design` for the interaction check. Add `--screenshots` to save five operator views and one projector view under `.mobber/tour/`. The script builds in `.mobber/ui/`, serves a separate loopback preview, supplies fictional replies and closes its own browser session. It needs neither a microphone nor Claude credentials. It tests the Vue client. It cannot validate live recognition or the Claude CLI.
+
+Start with the projector shot. Can a late arrival read the current proposal, the agreed decisions and the discussion topic at 1280 × 720? Check that a draft never appears, sharing an answer replaces the board temporarily, and switching sessions clears the screen.
 
 Inspect the relevant shots at their original size. Check for clipped actions, confusing selection states and content that should stay private. For a comparison, save the first set outside the output folder before rerunning. The same filenames are reused.
 

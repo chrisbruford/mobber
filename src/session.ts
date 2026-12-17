@@ -1,6 +1,8 @@
 import { commitDesign, designItems, designMarkdown, parseSuggestions, plainText, type Revision, type Suggestion } from './design.ts';
 
 export const actions = {
+  Checkpoint: 'Bring the room up to date in at most three short bullets and 60 words total. Cover what changed since the last checkpoint, any contradiction and the single most useful question to discuss next. Skip speaker-by-speaker recaps. Propose supported design updates separately. Do not infer agreement.',
+  'Ask Claude': 'Answer the operator’s question using the current design and discussion. Treat explored alternatives as proposals.',
   Summarise: 'Summarise the discussion, constraints, competing proposals and open questions.',
   Challenge: 'Rank up to three concrete risks in the design and suggest how we could test each.',
   Prototype: 'Sketch a small disposable prototype in a code block and give a test case. Never execute it.',
@@ -21,6 +23,7 @@ export interface Review {
 export interface Session {
   id: string;
   title: string;
+  topic?: string;
   seconds: number;
   names: Record<string, string>;
   turns: Turn[];
@@ -148,6 +151,7 @@ export function prepare(s: Session, action: Action, focus: string, context: Cont
   });
   const prompt = [
     'Session: ' + s.title,
+    ...(s.topic ? ['Discussing now: ' + JSON.stringify(s.topic)] : []),
     'Current working design (complete, unapproved). Item numbers apply to this checkpoint only.',
     JSON.stringify(items.map(({ section, text }, i) => ({ item: i + 1, section, text }))),
     'Current approved decisions (complete list):\n' + (s.decisions.join('\n') || 'None'),

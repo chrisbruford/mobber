@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, watchEffect } from 'vue';
 import { ChevronDown, Download, Monitor, MonitorOff, Plus, X } from '@lucide/vue';
-import Transcript from './Transcript.vue';
+import Board from './Board.vue';
+import { boardFor, exampleSession, roomKey, type Capture, type Room } from './board';
 import Desk from './Desk.vue';
 import { exportDesign } from './design';
 import { exportNotes, newSession, type Session, type Slide } from './session';
@@ -11,12 +12,17 @@ const sessions = ref<Session[]>(JSON.parse(localStorage.getItem(key) || '[]'));
 if (!sessions.value.length) sessions.value.push(newSession());
 const session = computed(() => sessions.value[0]!);
 const dialog = ref<HTMLDialogElement>();
-const presenting = ref(false);
+const desk = ref<InstanceType<typeof Desk>>();
+const board = computed(() => boardFor(session.value));
+const topicDialog = ref<HTMLDialogElement>();
+const topic = ref('');
+const presenting = ref<'board' | Slide>();
+const capture = ref<Capture>('Mic off');
+const shareError = ref(false);
 const audioBusy = ref(false);
 const reviewing = ref(false);
 const busy = computed(() => audioBusy.value || reviewing.value);
 const saveFailed = ref(false);
-const storedSlide = 'mobber.room';
 let projector: Window | null = null;
 
 watch(sessions, () => {
@@ -27,26 +33,42 @@ watch(sessions, () => {
 }, { deep: true, immediate: true });
 
 function clearRoom() {
-  localStorage.removeItem(storedSlide);
-  presenting.value = false;
+  localStorage.removeItem(roomKey);
+  presenting.value = undefined;
 }
 clearRoom();
+window.addEventListener('pagehide', clearRoom);
 
-function show(slide: Slide) {
-  if (!projector || projector.closed) openRoom();
-  if (!projector) return;
-  localStorage.setItem(storedSlide, JSON.stringify(slide));
-  presenting.value = true;
+watchEffect(() => {
+  const view = presenting.value;
+  if (!view) return;
+  const room: Room = {
+    capture: capture.value, seconds: session.value.seconds,
+    ...(view === 'board' ? { board: board.value } : { slide: view }),
+  };
+  try { localStorage.setItem(roomKey, JSON.stringify(room)); }
+  catch { clearRoom(); shareError.value = true; }
+});
+
+watch(presenting, (view, _, onCleanup) => {
+  if (!view) return;
+  const poll = window.setInterval(() => { if (projector?.closed) clearRoom(); }, 1000);
+  onCleanup(() => window.clearInterval(poll));
+});
+
+function show(view: 'board' | Slide) {
+  shareError.value = false;
+  if (!projector || projector.closed) {
+    projector = window.open('/#room', 'mobber-projector-' + location.port, 'popup,width=1280,height=800');
+    if (!projector) return window.alert('Allow pop-ups for Mobber to open the projector.');
+  } else if (presenting.value === view) projector.focus();
+  presenting.value = view;
 }
-function openRoom() {
-  if (projector && !projector.closed) return projector.focus();
-  projector = window.open('/#room', 'mobber-projector', 'popup,width=1140,height=820');
-  if (!projector) window.alert('Allow pop-ups for Mobber to open the projector.');
-}
-function switchTo(index?: number) {
+function switchTo(target: 'new' | 'example' | number) {
   if (busy.value) return;
   clearRoom();
-  const selected = index === undefined ? newSession() : sessions.value.splice(index, 1)[0]!;
+  const selected = typeof target === 'number' ? sessions.value.splice(target, 1)[0]!
+    : target === 'example' ? exampleSession() : newSession();
   sessions.value.unshift(selected);
   dialog.value?.close();
 }
@@ -71,23 +93,39 @@ window.addEventListener('beforeunload', event => {
     <div class="spacer"></div>
     <button class="plain" aria-label="Export Markdown" title="Export Markdown" @click="download()"><Download /><span>Export</span></button>
     <button v-if="presenting" class="plain" @click="clearRoom"><MonitorOff />Clear screen</button>
-    <button class="dark" @click="openRoom"><Monitor />Projector</button>
+    <button class="dark" @click="show('board')" title="Share the board and follow saved changes on the projector"><Monitor />
+      {{ presenting === 'board' ? 'Board live' : presenting ? 'Show board' : 'Share live board' }}
+    </button>
   </header>
   <main class="workspace">
     <div v-if="saveFailed" role="alert">Local storage is full. Export your notes before closing this tab.</div>
+    <div v-if="shareError" role="alert">There isn't enough browser storage to share this view. Export your notes first.</div>
     <div class="title">
-      <input v-model="session.title" aria-label="Session title" maxlength="100" @blur="session.title = session.title.trim() || 'Untitled session'">
-      <span v-if="!saveFailed" class="saved"><i></i>Saved in this browser</span>
+      <input v-model.lazy="session.title" aria-label="Session title" maxlength="100" @blur="session.title = session.title.trim() || 'Untitled session'">
+      <span v-if="presenting" class="saved" role="status"><i></i>{{ presenting === 'board' ? 'Sharing saved board changes' : 'On projector · ' + presenting.heading }}</span>
+      <span v-else-if="!saveFailed" class="saved"><i></i>Saved in this browser</span>
     </div>
     <div class="columns">
-      <Transcript :key="'mic'+session.id" :session @busy="audioBusy = $event"/>
-      <Desk :key="'desk'+session.id" :session @busy="reviewing = $event" @show="show" @download="download(true)"/>
+      <Board :board operator :reviewing :can-open-example="!busy" @example="switchTo('example')"
+        @edit="desk?.editItem($event)" @decide="desk?.recordDecision()"
+        @topic="topic = session.topic ?? ''; topicDialog?.showModal()" />
+      <Desk ref="desk" :key="session.id" :session @audio-busy="audioBusy = $event" @capture="capture = $event"
+        @busy="reviewing = $event" @show="show" @download="download(true)"/>
     </div>
   </main>
+  <dialog ref="topicDialog" aria-labelledby="topic-title">
+    <form @submit.prevent="session.topic = topic.trim(); topicDialog?.close()">
+      <div class="row"><h2 id="topic-title">Discussing now</h2><button class="icon" type="button" aria-label="Close" @click="topicDialog?.close()"><X /></button></div>
+      <label>Question or topic<textarea autofocus v-model="topic" rows="3" maxlength="160" placeholder="What does the team need to resolve?" /></label>
+      <button v-for="question in board.questions" :key="question" type="button" class="list-row" @click="topic = question.slice(0, 160)">{{ question }}</button>
+      <button class="primary">{{ topic.trim() ? 'Set topic' : 'Clear topic' }}</button>
+    </form>
+  </dialog>
   <dialog ref="dialog" aria-label="Sessions">
     <div class="row"><h2>Sessions</h2><button class="icon" aria-label="Close" @click="dialog?.close()"><X /></button></div>
     <p v-if="busy">Pause capture and finish any pending work to switch sessions.</p>
-    <button class="primary" :disabled="busy" @click="switchTo()"><Plus />New session</button>
+    <button class="primary" :disabled="busy" @click="switchTo('new')"><Plus />New session</button>
+    <button class="text" :disabled="busy" @click="switchTo('example')">Open example board</button>
     <button v-for="(s, i) in sessions" :key="s.id" class="list-row" :disabled="busy" @click="switchTo(i)">
       <strong>{{ s.title }}</strong><small>{{ i === 0 ? 'Current' : s.turns.length + ' entries' }}</small>
     </button>
