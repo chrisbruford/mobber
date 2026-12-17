@@ -146,4 +146,13 @@ Nemotron tracks up to eight voices across clips, including after **Pause** and *
 
 ## Checks
 
-Run `pnpm test` and `pnpm build` for checkpoint tests and the type-checked production build. After speech setup, `pnpm test:speech` uses macOS voices Samantha and Daniel plus ffmpeg to check that names stick across different clip lengths, speaker changes and interrupted sentences. It also checks sample rejection, ambiguous voices and session isolation. Run `MOBBER_WHISPER_MODEL=small.en pnpm test:speech` to check the fallback. Neither test records the room.
+Run `pnpm test` for session, checkpoint and document tests. Run `pnpm build` for the type-checked production build.
+
+For an optional browser walkthrough, install [agent-browser](https://github.com/vercel-labs/agent-browser) with Chromium and run `pnpm test:design`. It starts a separate local preview with a fictional discussion and scripted Claude replies. It checks editing, reload, a second checkpoint, restore, retry, discard and session isolation. It needs no microphone, speech models or Claude account.
+
+- `pnpm test:design --screenshots` saves five screenshots in `.mobber/tour/`.
+- `pnpm test:design --record` records the walkthrough in `.mobber/tour/design.mp4` and requires ffmpeg.
+
+See [Working on Mobber](AGENTS.md) for testing guidance and the shared project skills.
+
+After speech setup, `pnpm test:speech` uses macOS voices Samantha and Daniel plus ffmpeg to check that names stick across different clip lengths, speaker changes and interrupted sentences. It also checks sample rejection, ambiguous voices and session isolation. Run `MOBBER_WHISPER_MODEL=small.en pnpm test:speech` to check the fallback. Neither speech test records the room.
