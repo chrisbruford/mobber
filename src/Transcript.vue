@@ -144,7 +144,7 @@ function save() {
   } else if (speaker.value.trim() !== speakerName(props.session, turn)) {
     assignSpeaker(props.session, active.value, [turn], speaker.value.trim());
   }
-  corrections.value?.manual(turn.text,text.value.trim());
+  corrections.value?.manual(turn.text,text.value.trim(),props.session.turns.indexOf(turn)+1);
   editTurn(turn,text.value.trim());
   edit.value?.close();
 }

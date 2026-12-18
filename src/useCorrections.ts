@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
 import { applyCorrection, editTurn, type Session } from './session';
-import { buildCheck, canOffer, choices, learn, manualPair, type Candidate, type Rule } from './corrections';
+import { canOffer, finishCheck, learn, manualPair, nextCheck, scheduleLookback, type Candidate, type Rule } from './corrections';
 
 const key = 'mobber.dictionaries.v1';
 export function useCorrections(session: Session, pending: Ref<number>) {
@@ -55,37 +55,42 @@ export function useCorrections(session: Session, pending: Ref<number>) {
     stop();
     undo.value = undefined;
     settings().queue = [];
+    settings().lookbacks = [];
     settings().checked = 0;
     message.value = '';
   }
+  function remember(rule: Rule, through: number) {
+    if (learn(dictionary(),rule) && enabled.value) scheduleLookback(settings(),rule,through,rules.value);
+  }
   function changeRule(rule: Rule | undefined, index?: number) {
     if (index !== undefined) dictionary().splice(index,1);
-    if (rule) learn(dictionary(),rule);
+    if (rule) remember(rule,session.turns.length);
     stop();
     undo.value = undefined;
     settings().queue = queue.value;
     settings().checked = 0;
     message.value = 'Dictionary updated.';
   }
-  function manual(before: string, after: string) {
+  function manual(before: string, after: string, line: number) {
     undo.value = undefined;
     const pair = manualPair(before,after);
-    if (enabled.value && pair) learn(dictionary(),pair);
+    if (enabled.value && pair) remember(pair,line-1);
   }
-  function decide(item: Candidate, action:'accept'|'dismiss'|'protect'|'never', replacement = item.to) {
+  function decide(item: Candidate, action:'accept'|'dismiss'|'protect'|'never', replacement = item.to, selected?: number[]) {
     if (!canOffer(session,item,rules.value)) return false;
     const prefs = settings();
     const turn = session.turns[item.line-1]!;
+    const previousLookbacks = prefs.lookbacks?.map(p => ({...p}));
     const previous = dictionary().map(r => ({...r}));
     const pendingBefore = [...queue.value];
     const oldOriginal = turn.original;
     if (action === 'accept') {
-      if (!applyCorrection(session,item,rules.value,replacement)) return false;
-      learn(dictionary(),{kind:'prefer',from:item.from,to:replacement});
+      if (!applyCorrection(session,item,rules.value,replacement,selected)) return false;
+      remember({kind:'prefer',from:item.from,to:replacement},item.line-1);
     } else if (action === 'dismiss') {
       (prefs.dismissed ??= []).push(item);
     } else {
-      learn(dictionary(),{kind:action,from:item.from,to:action === 'protect' ? '' : item.to});
+      remember({kind:action,from:item.from,to:action === 'protect' ? '' : item.to},item.line-1);
     }
     const after = turn.text;
     prefs.queue = queue.value;
@@ -95,6 +100,8 @@ export function useCorrections(session: Session, pending: Ref<number>) {
         message.value = 'This line has changed. Undo is no longer available.';
         return;
       }
+      stop();
+      prefs.lookbacks = previousLookbacks;
       if (action === 'accept') {
         editTurn(turn,item.target);
         turn.original = oldOriginal;
@@ -115,40 +122,31 @@ export function useCorrections(session: Session, pending: Ref<number>) {
       waitingForSpeech = true;
       return;
     }
-    const prefs = settings();
-    const through = session.turns.length;
-    const checked = force ? 0 : prefs.checked ?? 0;
-    if (checked >= through) return;
-    const snapshot = buildCheck(session,rules.value,checked);
-    message.value = '';
-    if (!snapshot.options.length) {
-      prefs.checked = through;
-      message.value = 'No matching terms in recent speech.';
-      return;
-    }
-    checking.value = true;
-    used = true;
     const job = request = new AbortController();
     try {
-      const needed = new Set(snapshot.options.flatMap(c => [c.line,c.source]));
-      const res = await fetch('/corrections',{method:'POST',headers,signal:job.signal,body:JSON.stringify({
-        lines:snapshot.lines.filter(l => needed.has(l.id)),
-        options:snapshot.options.map(({line,from,to,source}) => ({line,from,to,source})),
-      })});
-      if (!res.ok) throw Error();
-      const result = await res.json();
-      if (job !== request) return;
-      if (!['busy','pressure','ready','unavailable'].includes(result?.state)) throw Error();
-      status.value = result.state;
-      if (!Array.isArray(result.ids)) return;
-      duration.value = result.ms;
-      const next = [...queue.value];
-      for (const c of choices(snapshot,result.ids)) {
-        if (!next.some(q => q.line === c.line) && canOffer(session,c,rules.value)) next.push(c);
+      for (const historical of [false,true]) {
+        if (pending.value || job !== request) break;
+        const plan = nextCheck(session,rules.value,historical,force);
+        if (!plan) continue;
+        checking.value = true;
+        used = true;
+        message.value = '';
+        const res = await fetch('/corrections',{method:'POST',headers,signal:job.signal,
+          body:JSON.stringify(plan.snapshot)});
+        if (!res.ok) throw Error();
+        const result = await res.json();
+        if (job !== request) return;
+        if (!['busy','pressure','ready','unavailable'].includes(result?.state)) throw Error();
+        status.value = result.state;
+        if (!Array.isArray(result.proposals)) {
+          if (result.state === 'ready') throw Error();
+          return;
+        }
+        duration.value = result.ms;
+        finishCheck(session,rules.value,plan,result.proposals);
+        if (!queue.value.length) message.value = 'No corrections suggested.';
+        if (result.state !== 'ready') break;
       }
-      prefs.queue = next;
-      prefs.checked = through;
-      if (!next.length) message.value = 'No corrections suggested.';
     } catch {
       if (job === request) status.value = 'unavailable';
     } finally {

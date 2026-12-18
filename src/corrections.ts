@@ -21,11 +21,17 @@ export interface Corrections {
   dismissed?: Candidate[];
   queue?: Candidate[];
   checked?: number;
+  lookbacks?: Lookback[];
 }
-export const maxOptions = 6;
+export interface Lookback { term: string; through: number; from?: string }
+export type Proposal = Pick<Candidate,'line'|'from'|'to'|'source'> & {confirmed?: boolean};
+export const maxCheckBytes = 5900;
+export const maxRules = 16;
 export interface Check {
   lines: { id: number; text: string }[];
-  options: Candidate[];
+  checked: number;
+  rules: Rule[];
+  focus?: string;
 }
 
 const sensitive = /\d|n['’]t\b|\b(no|not|never|none|without|cannot|must|shall|should|will|would|could|can|may|agreed|approved|always|only|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\b/i;
@@ -41,6 +47,7 @@ export function learn(rules: Rule[], rule: Rule) {
   const found = rules.find(r => r.kind === rule.kind && same(r.from,rule.from) && same(r.to,rule.to));
   if (found) found.count = (found.count ?? 1) + 1;
   else rules.push({ ...rule, count: 1 });
+  return !found;
 }
 
 // Only keep the changed words. A sentence rewrite is not a reusable spelling preference.
@@ -54,125 +61,175 @@ export function manualPair(before: string, after: string): Rule | undefined {
   if (validPair(from,to)) return { kind:'prefer',from,to };
 }
 
-function position(text: string, term: string) {
-  const at = text.toLowerCase().indexOf(term.toLowerCase());
-  if (at < 0 || text.toLowerCase().lastIndexOf(term.toLowerCase()) !== at) return -1;
-  if (/[\p{L}\d]/u.test((text[at-1] ?? '') + (text[at+term.length] ?? ''))) return -1;
-  return at;
+// All matching here is literal. A wider quote can still describe the same rejected edit.
+function* positions(text: string, term: string) {
+  if (!term) return;
+  for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term,i+1)) {
+    if (!/[\p{L}\d]/u.test((text[i-1] ?? '') + (text[i+term.length] ?? ''))) yield i;
+  }
 }
 
-function protectedSpan(target: string, from: string, term: string) {
-  const start = target.indexOf(from);
+export function rejected(target: string, from: string, to: string, rules: Rule[]) {
   const text = target.toLowerCase();
-  for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term,i+1)) {
-    if (i < start + from.length && i + term.length > start &&
-      !/[\p{L}\d]/u.test((text[i-1] ?? '') + (text[i+term.length] ?? ''))) return true;
+  const changes = new Set([...positions(target,from)].map(at =>
+    (target.slice(0,at)+to+target.slice(at+from.length)).toLowerCase()));
+  for (const rule of rules) {
+    if (rule.kind !== 'never') continue;
+    for (const at of positions(text,rule.from.toLowerCase())) {
+      if (changes.has(text.slice(0,at)+rule.to.toLowerCase()+text.slice(at+rule.from.length))) return true;
+    }
   }
   return false;
 }
 
-export function canOffer(s: Session, c: Candidate, rules: Rule[]) {
+export function spelling(r: Rule) {
+  return r.kind === 'protect' ? r.from : r.kind === 'prefer' ? r.to : '';
+}
+
+function preferred(rules: Rule[], from: string, to: string) {
+  return rules.some(r => r.kind === 'prefer' && r.from === from && r.to === to);
+}
+
+function grounded(c: Candidate, rules: Rule[]) {
   const { line, target, from, to, source, evidence } = c;
-  const at = position(target,from);
-  if (s.turns[line-1]?.text !== target || at < 0 || target.slice(at,at+from.length) !== from || !validPair(from,to)) return false;
-  if (source && (line === source || s.turns[source-1]?.text !== evidence || !evidence.includes(to) ||
-      target.toLowerCase().includes(to.toLowerCase()))) return false;
-  if (!source && !rules.some(r => r.kind === 'prefer' && same(r.from,from) && same(r.to,to) ||
-    r.kind === 'protect' && same(r.from,to))) return false;
-  if (rules.some(r => r.kind === 'protect' && r.from && protectedSpan(target,from,r.from.toLowerCase()) ||
-      r.kind === 'never' && same(from,r.from) && same(to,r.to))) return false;
-  return !s.corrections?.dismissed?.some(d => d.line === line && d.target === target && same(d.from,from) && same(d.to,to));
+  if (!validPair(from,to)) return false;
+  const matches = [...positions(target,from)];
+  const text = target.toLowerCase();
+  // The excerpt and edit split on the literal phrase. Reject partial or overlapping matches.
+  if (!matches.length || matches.length !== text.split(from.toLowerCase()).length-1) return false;
+  if (matches.length > 1 && (source || !preferred(rules,from,to))) return false;
+  if (!positions(text,to.toLowerCase()).next().done) return false;
+  if (source ? line === source || positions(evidence,to).next().done : !rules.some(r => spelling(r) === to)) return false;
+  for (const rule of rules) {
+    if (!source && rule.kind === 'prefer' && same(rule.from,from) && !same(rule.to,to)) return false;
+    if (rule.kind !== 'protect') continue;
+    for (const i of positions(text,rule.from.toLowerCase())) {
+      if (matches.some(at => i < at+from.length && i+rule.from.length > at)) return false;
+    }
+  }
+  return !rejected(target,from,to,rules);
 }
 
-// A small English sound-alike key. Only propose words actually present in the evidence.
-function sound(term: string) {
-  return term.toLowerCase().replace(/[- ]/g,'').replace(/^wr/,'r').replace(/igh/g,'i')
-    .replace(/ph/g,'f').replace(/qu/g,'k').replace(/c(?=[eiy])/g,'s').replace(/c/g,'k')
-    .replace(/([a-z])\1+/g,'$1').replace(/[aeiouy]/g,'');
-}
-function similar(from: string, to: string) {
-  if (same(from,to) || Math.abs(from.length-to.length)>3) return false;
-  if (/^[A-Z]{3,}$/.test(to) && !/^[A-Z]{3,}$/.test(from)) return false;
-  if (from.length < 5 && to.length > from.length+1 && !/^cue$/i.test(from)) return false;
-  const a = sound(from), b = sound(to);
-  if (a === b && /^(cue|queue|right|write)$/i.test(from)) return true;
-  if (a === b && a.length >= 3 && /[aeiou]/i.test(from[0]!) === /[aeiou]/i.test(to[0]!)) return true;
-  // Joined and split compounds can differ by one consonant at the boundary.
-  if (from.includes(' ') && a.length >= 5 && b.length === a.length + 1 &&
-      [...b].some((_,i) => b.slice(0,i) + b.slice(i+1) === a)) return true;
-  if (from.length !== to.length || !(to.length >= 6 || /^[A-Z]{3,}$/.test(to))) return false;
-  return [...from.toLowerCase()].filter((c,i) => c !== to.toLowerCase()[i]).length === 1;
+export function canOffer(s: Session, c: Candidate, rules: Rule[]) {
+  return s.turns[c.line-1]?.text === c.target && (!c.source || s.turns[c.source-1]?.text === c.evidence) &&
+    grounded(c,rules) && !s.corrections?.dismissed?.some(d =>
+      d.line === c.line && d.target === c.target &&
+      same(d.target.replace(d.from,() => d.to), c.target.replace(c.from,() => c.to)));
 }
 
-export function buildCheck(s: Session, rules: Rule[], checked: number): Check {
-  const lines: Check['lines'] = [], options: Candidate[] = [];
+export function validRule(r: Rule) {
+  return typeof r?.from === 'string' && typeof r.to === 'string' &&
+    (r.kind === 'protect' ? validTerm(r.from) && !r.to :
+      (r.kind === 'prefer' || r.kind === 'never') && validPair(r.from,r.to));
+}
+
+const encoder = new TextEncoder();
+const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+
+// A confirmed spelling starts a backwards walk. Never search for sound-alikes here.
+export function buildCheck(s: Session, rules: Rule[], checked: number, past?: Lookback): Check {
+  const check: Check = {lines:[], checked, rules:[]};
+  if (past) check.focus = past.term;
   const latest = s.turns.at(-1)?.time ?? 0;
   let size = 0;
-  for (let i = s.turns.length-1; i >= 0 && lines.length < 48; i--) {
+  for (let i = (past?.through ?? s.turns.length)-1; i >= 0 && check.lines.length < 48; i--) {
     const turn = s.turns[i]!;
-    if (turn.time < latest-180) break;
-    if (turn.text.length > 1200) continue;
-    if (size + turn.text.length > 5400) break;
-    lines.unshift({ id:i+1, text:turn.text });
-    size += turn.text.length;
+    if (!past && turn.time < latest-180) break;
+    if (!turn.text.trim() || turn.text.length > 1200) continue;
+    const line = {id:i+1,text:turn.text};
+    const cost = bytes(line)+1;
+    if (cost > 4700) continue;
+    if (size+cost > 4700) break;
+    check.lines.unshift(line);
+    size += cost;
   }
-  const counts = new Map<string,number>();
-  const vocabulary = new Map<string,number>();
-  for (const rule of rules) if (rule.kind === 'protect') vocabulary.set(rule.from,0);
-  const words = lines.map(({id,text}) => {
-    const list: string[] = [];
-    for (const match of text.matchAll(/\b[A-Za-z][A-Za-z'-]{2,}\b/g)) {
-      const word = match[0];
-      if (word.includes("'")) continue;
-      list.push(word);
-      counts.set(word,(counts.get(word) ?? 0)+1);
-      const name = /^[A-Z]/.test(word) && !/(^|[.!?])\s*$/.test(text.slice(0,match.index));
-      if ((name || /[A-Z].*[A-Z]|-|^(write|queue)$/.test(word)) && vocabulary.get(word) !== 0) {
-        vocabulary.set(word,id);
-      }
-    }
-    return list;
-  });
-  for (let i = lines.length-1; i >= 0 && options.length < maxOptions; i--) {
-    const { id:line, text:target } = lines[i]!;
-    function offer(old: string, to: string, source: number) {
-      if (options.length >= maxOptions || (line <= checked && source <= checked) || line === source) return;
-      const at = position(target,old);
-      if (at < 0) return;
-      const from = target.slice(at,at+old.length);
-      if (source && /^right$/i.test(from) && /^write$/i.test(to) &&
-          !/^\s+(access|permissions?|privileges?|operations?|requests?|to|the|a)\b/i.test(target.slice(at+from.length))) return;
-      if (source && /^cue$/i.test(from) && /\b(my|your|his|her|their)\s+$/i.test(target.slice(0,at))) return;
-      const item = { line,target,from,to,source,evidence:source ? s.turns[source-1]!.text : '' };
-      if (canOffer(s,item,rules) && !options.some(c => c.line === line && c.from === from && same(c.to,to))) options.push(item);
-    }
-    for (const r of rules) if (r.kind === 'prefer') offer(r.from,r.to,0);
-    for (const [to,source] of vocabulary) {
-      if (line === source || (line <= checked && source <= checked)) continue;
-      const count = to.split(/[- ]/).length;
-      words[i]!.forEach((word,index,list) => {
-        const from = count === 1 ? word : list.slice(index,index+count).join(' ');
-        if (source && /^[A-Z][a-z]+$/.test(to) &&
-            (!/^[A-Z]/.test(from) || (!/^[A-Z]+$/.test(from) && counts.get(to) === 1))) return;
-        if (source && /^[A-Z]/.test(from) && (counts.get(from) ?? 0) > (counts.get(to) ?? 0)) return;
-        if (similar(from,to)) offer(from,to,source);
-      });
-    }
+
+  // Prefer rules mentioned in this batch. The entire dictionary still applies at review.
+  const text = check.lines.map(l => l.text).join('\n').toLowerCase();
+  const priority = (r: Rule) => past && spelling(r) === past.term ? 2 :
+    Number(text.includes(r.from.toLowerCase()) || !!r.to && text.includes(r.to.toLowerCase()));
+  const ordered = rules.filter(validRule).reverse().sort((a,b) => priority(b)-priority(a));
+  size = bytes(check);
+  for (const {kind,from,to} of ordered) {
+    const rule = {kind,from,to};
+    const cost = bytes(rule)+1;
+    if (size+cost > maxCheckBytes || check.rules.length === maxRules) break;
+    check.rules.push(rule);
+    size += cost;
   }
-  // If several spellings compete for one span, require an explicit dictionary preference.
-  const unambiguous = options.filter(c => !options.some(other =>
-    other !== c && other.line === c.line && other.from === c.from && (!other.source || c.source)));
-  return {lines,options:unambiguous};
+  return check;
 }
 
-// A model can select an existing option, never supply an edit or a citation.
-export function choices(check: Check, ids: unknown) {
-  if (!Array.isArray(ids)) return [];
+export function isProposal(item: unknown): item is Proposal {
+  const p = item as Proposal;
+  return Number.isSafeInteger(p?.line) && p.line > 0 && Number.isSafeInteger(p.source) && p.source >= 0 &&
+    typeof p.from === 'string' && typeof p.to === 'string' && p.from.length <= 50 && p.to.length <= 50;
+}
+
+// Reconstruct all quotes from the snapshot. Qwen supplies only a span and references.
+export function choices(check: Check, proposals: unknown) {
   const result: Candidate[] = [];
-  for (const id of ids) {
-    const item = Number.isInteger(id) && check.options[id-1];
-    if (item && !result.some(r => r.line === item.line)) result.push(item);
+  if (!Array.isArray(proposals)) return result;
+  const lines = new Map(check.lines.map(l => [l.id,l.text]));
+  for (const item of proposals) {
+    if (!isProposal(item)) continue;
+    const {line,from,to,source} = item;
+    if (check.focus) {
+      if (source !== 0 || to !== check.focus) continue;
+    } else if (line <= check.checked && source <= check.checked) {
+      if (source ? item.confirmed !== true : !preferred(check.rules,from,to)) continue;
+    }
+    const target = lines.get(line);
+    const evidence = source ? lines.get(source) : '';
+    if (!target || evidence === undefined || result.some(c => c.line === line)) continue;
+    const candidate = {line,from,to,source,target,evidence};
+    if (grounded(candidate,check.rules)) result.push(candidate);
     if (result.length === 3) break;
   }
   return result;
+}
+
+export function scheduleLookback(prefs: Corrections, rule: Rule, through: number, rules = prefs.rules ?? []) {
+  const term = spelling(rule);
+  if (!term || through <= 0) return;
+  // If the name was already known, only the newly confirmed substitution is new evidence.
+  const known = rules.some(r => same(spelling(r),term) && (r.kind === 'protect' || !same(r.from,rule.from)));
+  const from = known && rule.kind === 'prefer' ? rule.from : undefined;
+  if (prefs.lookbacks?.some(p => p.term === term && p.from === from)) return;
+  (prefs.lookbacks ??= []).push({term,through,from});
+}
+
+// Keep the historical cursor independent of the live high-water mark. Failed requests
+// leave both in place, and speech captured during inference stays eligible.
+export function nextCheck(s: Session, rules: Rule[], historical: boolean, force = false) {
+  const prefs = s.corrections ??= {};
+  const past = historical ? prefs.lookbacks?.[0] : undefined;
+  const through = past?.through ?? s.turns.length;
+  const checked = force ? 0 : prefs.checked ?? 0;
+  if (historical ? !past : checked >= through) return;
+  const snapshot = buildCheck(s,rules,checked,past);
+  if (!snapshot.lines.length || (past && !rules.some(r => spelling(r) === past.term &&
+      (!past.from || (r.kind === 'prefer' && same(r.from,past.from)))))) {
+    if (past) prefs.lookbacks!.shift();
+    else prefs.checked = through;
+    return;
+  }
+  return {snapshot,through};
+}
+
+export function finishCheck(s: Session, rules: Rule[], plan: {snapshot: Check; through: number}, proposals: unknown[]) {
+  const prefs = s.corrections ??= {};
+  const {snapshot,through} = plan;
+  const past = snapshot.focus ? prefs.lookbacks?.[0] : undefined;
+  if (snapshot.focus) {
+    if (past?.term !== snapshot.focus || past.through !== through) return;
+    past.through = snapshot.lines[0]!.id-1;
+    if (!past.through) prefs.lookbacks!.shift();
+  } else prefs.checked = through;
+  const queue = (prefs.queue ?? []).filter(c => canOffer(s,c,rules));
+  for (const c of choices(snapshot,proposals)) {
+    if (past?.from && !same(c.from,past.from)) continue;
+    if (!queue.some(q => q.line === c.line) && canOffer(s,c,rules)) queue.push(c);
+  }
+  prefs.queue = queue;
 }

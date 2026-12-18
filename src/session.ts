@@ -1,4 +1,4 @@
-import { canOffer, validPair, type Candidate, type Corrections, type Rule } from './corrections.ts';
+import { canOffer, rejected, validPair, type Candidate, type Corrections, type Rule } from './corrections.ts';
 import { commitDesign, designItems, designMarkdown, parseSuggestions, plainText, type Revision, type Suggestion } from './design.ts';
 import { reviewText, type Challenge, type ChallengeState } from './challenge.ts';
 
@@ -49,11 +49,14 @@ export function editTurn(turn: Turn, text: string) {
   turn.text = text;
 }
 
-export function applyCorrection(s: Session, item: Candidate, rules: Rule[], replacement: string) {
+export function applyCorrection(s: Session, item: Candidate, rules: Rule[], replacement: string, selected?: number[]) {
   if (!canOffer(s,item,rules) || !validPair(item.from,replacement) ||
-      rules.some(r => r.kind === 'never' && r.from.toLowerCase() === item.from.toLowerCase() &&
-        r.to.toLowerCase() === replacement.toLowerCase())) return false;
-  editTurn(s.turns[item.line-1]!, item.target.replace(item.from, () => replacement));
+      rejected(item.target,item.from,replacement,rules)) return false;
+  const pieces = item.target.split(item.from);
+  const indices = selected ?? (pieces.length === 2 ? [0] : []);
+  if (!indices.length || indices.some(i => !Number.isInteger(i) || i < 0 || i >= pieces.length-1)) return false;
+  const text = pieces.reduce((s,part,i) => s + (indices.includes(i-1) ? replacement : item.from) + part);
+  editTurn(s.turns[item.line-1]!,text);
   return true;
 }
 

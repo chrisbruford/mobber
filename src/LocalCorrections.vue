@@ -17,10 +17,14 @@ const state = computed(() => !enabled.value ? 'Off' : checking.value ? 'Checking
 const editing = ref(false);
 const replacement = ref('');
 const invalid = ref(false);
-watch(item,() => { editing.value = false; invalid.value = false; });
+const parts = computed(() => item.value?.target.split(item.value.from) ?? []);
+const repeated = computed(() => parts.value.length > 2);
+const selected = ref<number[]>([]);
+watch(item,() => { editing.value = false; invalid.value = false; selected.value = []; });
 function accept() {
   if (!item.value) return;
-  invalid.value = !decide(item.value,'accept',editing.value ? replacement.value.trim() : item.value.to);
+  invalid.value = !decide(item.value,'accept',editing.value ? replacement.value.trim() : item.value.to,
+    repeated.value ? selected.value : undefined);
 }
 
 const project = ref('');
@@ -73,10 +77,10 @@ function saveRule() {
           {{ checking ? 'Checking…' : status === 'unavailable' ? 'Retry' : 'Check now' }}
         </button>
       </div>
-      <p>Qwen 3.5 9B checks recent text on this Mac. You choose which edits to apply. Turning this off releases the model.</p>
+      <p>Qwen 3.5 9B checks recent speech on this Mac and revisits earlier lines when you confirm a spelling. You choose which edits to apply.</p>
       <p v-if="enabled && status === 'unavailable'" role="alert">Local check unavailable. Install Ollama and run <code>ollama pull qwen3.5:9b</code>, then retry. Recording can continue.</p>
       <p v-else-if="enabled && pending">Waiting for transcription to finish.</p>
-      <p v-else-if="enabled && status === 'pressure'">Paused for memory pressure. Mobber will check again when there is new speech.</p>
+      <p v-else-if="enabled && status === 'pressure'">Paused for memory pressure. Mobber will retry pending checks when memory is available.</p>
       <p v-else-if="enabled && status === 'busy'">Another check is running. Mobber will try again next minute.</p>
       <small v-if="duration">Last check took {{ (duration/1000).toFixed(1) }} s</small>
     </div>
@@ -89,7 +93,16 @@ function saveRule() {
       <div class="row">
         <strong>Line #{{ item.line }}</strong><time>{{ timestamp(session.turns[item.line-1]!.time) }}</time>
       </div>
-      <p class="excerpt">{{ item.target.split(item.from)[0] }}<mark>{{ item.from }}</mark>{{ item.target.split(item.from)[1] }}</p>
+      <p v-if="repeated">Select each occurrence you want to change.</p>
+      <p class="excerpt">
+        <template v-for="(part,i) in parts" :key="i">
+          <mark v-if="i">
+            <label v-if="repeated">
+              <input v-model="selected" type="checkbox" :value="i-1" :aria-label="`Change ${item.from}, occurrence ${i}`">{{ item.from }}
+            </label>
+            <template v-else>{{ item.from }}</template>
+          </mark>{{ part }}</template>
+      </p>
       <label v-if="editing">Replacement<input v-model="replacement" maxlength="50" @keydown.enter.prevent="accept" @input="invalid=false"></label>
       <div v-else class="replacement">
         <del>{{ item.from }}</del> → <strong>{{ item.to }}</strong>
@@ -99,7 +112,7 @@ function saveRule() {
       <p v-else class="evidence">Based on your local dictionary.</p>
       <p v-if="invalid" role="alert">Choose a different term of up to three words. Check blocked pairs or use the transcript editor for substantial changes.</p>
       <div class="row">
-        <button class="primary" @click="accept"><Check/>Accept</button>
+        <button class="primary" :disabled="repeated && !selected.length" @click="accept"><Check/>Accept</button>
         <button class="plain" @click="decide(item,'dismiss')">Dismiss</button>
         <div class="spacer"></div>
       </div>
@@ -174,6 +187,8 @@ function saveRule() {
 .suggestion > * + *, .dictionary > * + * { margin-top:12px }
 .excerpt { color:var(--ink); font-size:16px }
 mark { background:#fff1c4; color:inherit }
+mark label { display:inline; font:inherit; cursor:pointer; padding:4px 2px }
+mark input { vertical-align:middle; accent-color:var(--purple) }
 .replacement { color:var(--purple); font-size:16px; flex-wrap:wrap }
 del { color:#893551 }
 .evidence { border-left:3px solid #bab4fc; padding-left:10px }

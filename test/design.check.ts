@@ -69,8 +69,9 @@ const server = await preview({
       for await (const chunk of req) body += chunk;
       checks.push(body);
       if (localState === 'wait') await lateCheck.promise;
+      const repeat = JSON.parse(body).lines.length === 3;
       res.end(JSON.stringify(localState === 'ready' || localState === 'wait'
-        ? {state:'ready', ids:[1], ms:1250} : {state:localState}));
+        ? {state:'ready', proposals:[{line:repeat ? 3 : 1,from:'cue',to:'queue',source:repeat ? 0 : 2}], ms:1250} : {state:localState}));
     });
     middlewares.use('/speakers', async (req, res) => {
       if (req.method === 'GET') return res.end('[]');
@@ -362,7 +363,9 @@ try {
     await click('Check now');
     await browser('wait','--text','Also heard on #2');
     assert.equal(checks.length,1);
-    assert.deepEqual(JSON.parse(checks[0]!).options,[{line:1,from:'cue',to:'queue',source:2}]);
+    assert.deepEqual(JSON.parse(checks[0]!),{
+      lines:[{id:1,text:'Use the retry cue.'},{id:2,text:'The retry queue is busy.'}], checked:0, rules:[],
+    });
     assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.room")'), /retry cue|retry queue|corrections/);
     await click('Accept');
     assert.match(await browser('get','text','.feed'),/Use the retry queue/);
@@ -370,8 +373,9 @@ try {
     assert.match(await browser('get','text','.feed'),/Use the retry cue/);
     await click('Never suggest this pair');
     await click('Check now');
-    await browser('wait','--text','No matching terms');
-    assert.equal(checks.length,1);
+    await browser('wait','--text','No corrections suggested.');
+    assert.equal(checks.length,2);
+    assert.deepEqual(JSON.parse(checks[1]!).rules,[{kind:'never',from:'cue',to:'queue'}]);
     await browser('press','Escape');
     await browser('reload');
     await browser('wait','--text','Use the retry cue');
@@ -390,13 +394,17 @@ try {
     await browser('wait','--text','Also heard on #2');
     await click('Dismiss');
     await click('Check now');
-    await browser('wait','--text','No matching terms');
-    assert.equal(checks.length,4);
+    await browser('wait','--text','No corrections suggested.');
+    assert.equal(checks.length,6);
     await browser('select','.dictionary > label select','+');
     await browser('fill','.dictionary form input','Fiction');
     await click('Use project');
     await browser('fill','.rule input','Raven');
     await click('Add rule');
+    await click('Check now');
+    await browser('wait','--text','No corrections suggested.');
+    assert.equal(JSON.parse(checks.at(-1)!).focus,'Raven');
+    assert.deepEqual(JSON.parse(checks.at(-1)!).rules,[{kind:'protect',from:'Raven',to:''}]);
     assert.match(await browser('eval','localStorage.getItem("mobber.dictionaries.v1")'),/Raven/);
     assert.doesNotMatch(await browser('eval','localStorage.getItem("mobber.dictionaries.v1")'),/retry/);
     await browser('press','Escape');
@@ -426,6 +434,27 @@ try {
     lateCheck.resolve();
     await browser('wait','--text','Off');
     assert.doesNotMatch(await browser('get','text','.local-strip'),/to review/);
+    localState = 'ready';
+    await browser('click','.local-switch');
+    await click('Review local corrections');
+    await click('Check now');
+    await browser('wait','--text','Also heard on #2');
+    await click('Accept');
+    await browser('press','Escape');
+    await browser('fill','.compose textarea','Wait for my cue, then drain the cue.');
+    await click('Add note');
+    await click('Review local corrections');
+    await click('Check now');
+    await browser('wait','--text','Based on your local dictionary.');
+    assert.equal((await browser('get','count','.excerpt input')).trim(),'2');
+    assert.equal((await browser('is','enabled','.suggestion .primary')).trim(),'false');
+    await browser('focus','.excerpt mark:last-of-type input');
+    await browser('press','Space');
+    await click('Accept');
+    assert.match(await browser('get','text','.feed'),/Wait for my cue, then drain the queue\./);
+    await click('Undo');
+    assert.match(await browser('get','text','.feed'),/Wait for my cue, then drain the cue\./);
+    await browser('press','Escape');
     assert.equal(prompts.length, promptsBeforeCorrections);
     await click('Switch or start a session');
     await click('New session');
