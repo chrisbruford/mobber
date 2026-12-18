@@ -57,7 +57,15 @@ flowchart TB
     node <-.->|Prompt and reply| cli
 ```
 
-Open [`mobber-c4.html`](mobber-c4.html) from a local checkout to explore the diagrams. Select **Mobber → Operator app** for the component view. **Code** follows checkpoint dependencies. **Deployment** shows the processes on the Mac and the call to Anthropic. The HTML loads fonts and the ELK layout library from CDNs, with a fallback layout if unavailable. It runs separately from the app and uses no meeting data.
+### Explore the implementation
+
+Open [`mobber-c4.html`](mobber-c4.html) directly in a browser from a local checkout. The diagrams and explanations work offline. Source links open GitHub. The explorer runs separately from Mobber and uses no meeting data.
+
+- Start with **Audio capture → MobberSpeech** to see how the two inputs become attributed words. Select **Nemotron 3 fast32** to inspect speaker matching.
+- Open **Containers** to follow the operator app, local server, speech worker or room display. Arrows on cards open another diagram. An information icon opens the implementation details.
+- Follow **Claude checkpoint → Operator review** to see how a suggestion reaches the working design. **Deployment** shows which processes run on the Mac.
+
+Choose **Details** to read every step and its source links in order. This is the default on narrow screens. In a diagram, drag to pan, use **+** and **−** to zoom, and **Fit** to reset. **Esc** closes a detail panel or steps up the C4 hierarchy.
 
 ## C4 level 3 · Operator app
 
