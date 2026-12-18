@@ -1,0 +1,859 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobber architecture</title>
+<style>
+:root {
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ink: #20243c;
+  --muted: #56617b;
+  --line: #dfe3ee;
+  --violet: #493bd0;
+  --tint: #efedff;
+  --paper: #f8f9fd;
+  color: var(--ink);
+}
+* { box-sizing:border-box }
+body, h1, h2, p { margin:0 }
+body { display:grid; grid-template-columns:222px 1fr; height:100dvh; background:var(--paper) }
+button, a { display:inline-flex; align-items:center; gap:8px; font:inherit; color:inherit; text-decoration:none }
+button { background:none; border:none; cursor:pointer; padding:0 }
+button:disabled { color:#858da4; cursor:default }
+button:focus-visible, a:focus-visible { outline:3px solid #8579ff; outline-offset:3px }
+[hidden] { display:none !important }
+svg:not(.edges) { display:block; width:18px; height:18px; flex:none }
+aside { display:flex; flex-direction:column; padding:0 14px 14px; background:white; border-right:1px solid var(--line); overflow-y:auto }
+.brand { min-height:68px; padding-left:10px; font-size:22px; font-weight:720; letter-spacing:-.9px }
+.brand svg { width:33px; height:33px }
+#menu { flex:1; padding-bottom:24px }
+#menu h2, .caption { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:1.25px; font-weight:650 }
+#menu h2 { margin:23px 12px 8px }
+#menu a, .guide { display:flex; min-height:40px; margin:2px 0; border-radius:9px; font-size:14px; font-weight:500; color:#454e68; padding:7px 12px; gap:11px }
+#menu a:hover, .guide:hover, .toolbar button:enabled:hover, .close:hover { background:#f3f4fb; color:var(--violet) }
+#menu a[aria-current] { color:var(--violet); background:var(--tint); font-weight:650 }
+.guide { border-top:1px solid var(--line); border-radius:0; padding-top:15px }
+.guide svg { width:15px; margin-left:auto }
+main { min-height:0; min-width:0; display:flex; flex-direction:column }
+header, footer { display:flex; align-items:center; justify-content:space-between; padding-inline:clamp(16px,2.5vw,42px); gap:12px; background:white }
+header { min-height:68px; border-bottom:1px solid var(--line); font-size:14px }
+#trail { display:flex; align-items:center; gap:9px; color:var(--muted) }
+#trail svg { width:14px; color:#8a92aa }
+#trail a:hover { color:var(--violet); text-decoration:underline }
+#trail strong { color:var(--ink); font-weight:600 }
+select { display:none; font:inherit; color:var(--ink); border:1px solid var(--line); background:white; border-radius:8px; padding:8px; min-width:0 }
+.switch, .toolbar { display:flex; align-items:center; font-size:13px }
+.switch { padding:3px; background:#f0f2f8; border-radius:10px; gap:2px }
+.switch button, .toolbar button { border-radius:7px; min-height:32px; justify-content:center; padding:4px 11px; font-weight:550; color:var(--muted) }
+.switch svg, .toolbar svg { width:16px; height:16px }
+.switch [aria-pressed=true] { background:white; box-shadow:0 1px 4px #24274722; color:var(--violet) }
+.intro { padding:clamp(18px,3vh,38px) clamp(16px,2.5vw,42px) 12px }
+h1 { display:flex; align-items:center; gap:12px; font-size:clamp(24px,2.1vw,32px); letter-spacing:-.04em; line-height:1.22 }
+h1:focus { outline:none }
+#level { padding:4px 8px; border-radius:6px; font-size:12px; font-weight:600; letter-spacing:0; background:#e9e7ff; color:#473aaa }
+#summary { color:var(--muted); margin-top:7px; text-wrap:pretty }
+#viewport { position:relative; flex:1; min-height:0; overflow:hidden; touch-action:none; user-select:none; cursor:grab;
+  background:radial-gradient(#d8deee .85px, transparent 1px) center / 20px 20px }
+#viewport.is-panning, #viewport.is-panning * { cursor:grabbing }
+.scene { position:absolute; top:0; left:0; transform-origin:0 0 }
+.canvas { position:relative }
+.node, .step { --accent:var(--violet); --soft:var(--tint); border:1px solid #cdd4e5; border-radius:15px; background:white;
+  box-shadow:0 3px 8px #20243c07, 0 1px 2px #20243c0a; color:var(--ink) }
+.person { --accent:#2366a4; --soft:#e6f2ff }
+.audio { --accent:#086e60; --soft:#dcf7ef }
+.data { --accent:#925417; --soft:#fff0d9 }
+.external { --accent:#854793; --soft:#f6e9fa }
+.node { min-height:132px; position:absolute; flex-direction:column; justify-content:center; align-items:stretch; gap:6px; padding:15px 17px; text-align:left; transition:border-color .15s,box-shadow .15s }
+.node-top { display:flex; align-items:center; gap:9px; font-size:13px; color:var(--accent); font-weight:600 }
+.symbol { display:grid; place-items:center; border-radius:9px; background:var(--soft); width:30px; height:30px }
+.node-top > svg { margin-left:auto; color:var(--muted) }
+.node-name { font-size:18px; font-weight:650; line-height:1.15; letter-spacing:-.45px }
+.node-text { color:#515a73; font-size:14.5px; line-height:1.35; text-wrap:pretty }
+.node.zoomable { border-color:#aaa2ee }
+.node.zoomable .node-top > svg { color:var(--violet) }
+.node:hover, .node:focus-visible { border-color:var(--violet); box-shadow:0 0 0 3px #6156dd1c, 0 5px 18px #27245812 }
+.node.featured { background:#4135c1; color:white; border-color:#3d32af; box-shadow:0 7px 22px #4135c135; padding:19px 20px; gap:10px }
+.featured .node-name { font-size:23px }
+.featured .node-text, .featured .node-top { color:#efedff }
+.featured .symbol { background:#ffffff24 }
+.featured .node-top > svg { display:none }
+.drill { display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:600; padding-top:10px; border-top:1px solid #ffffff45; margin-top:2px }
+.edges { position:absolute; inset:0; pointer-events:none }
+.edge-path { stroke:#828faa; stroke-width:1.8; fill:none }
+.edge-arrow { fill:#697692 }
+.edge-label { position:absolute; font-size:13.5px; line-height:1.3; color:#48536d; font-weight:500; padding:2px 4px; border-radius:5px; transform:translate(-50%,-50%); background:var(--paper); white-space:nowrap; pointer-events:none }
+.edge-label.vertical { transform:translate(0,-50%) }
+.edge-path.hot { stroke:var(--violet); stroke-width:2.5 }
+.edge-arrow.hot { fill:var(--violet) }
+.edge-label.hot { color:var(--violet); background:#efedff }
+footer { min-height:55px; border-top:1px solid var(--line); color:var(--muted) }
+.hint { display:flex; align-items:center; gap:7px; font-size:13px }
+.hint svg:last-child { margin-left:12px }
+.toolbar button { padding:6px 10px; font-size:14px }
+.toolbar output { min-width:52px; text-align:center; font-variant-numeric:tabular-nums }
+#fit { margin-left:6px; border:1px solid var(--line) }
+#reader { overflow:auto; padding:14px clamp(16px,2.5vw,42px) 50px }
+.step { max-width:815px; margin-bottom:16px; padding:20px 22px }
+.step h2 { margin-top:10px; font-size:20px; letter-spacing:-.45px }
+.step p, dialog p { margin-top:8px; line-height:1.6; text-wrap:pretty; color:#424c65 }
+.connections { display:grid; gap:5px; margin-top:20px }
+.connections button { justify-content:space-between; padding:8px 10px; border-radius:8px; font-size:14px; background:var(--paper); color:var(--muted); text-align:left }
+.connections button:hover { background:var(--tint) }
+.connections strong { display:flex; align-items:center; gap:6px; color:var(--violet); font-weight:600; text-align:right }
+.connections .incoming svg { transform:rotate(180deg) }
+dialog { margin:auto 0 auto auto; background:white; color:var(--ink); width:min(424px,100%); max-width:100%; height:100dvh; max-height:100dvh; padding:26px 28px; border:0; box-shadow:-10px 0 50px #20243c1e }
+dialog::backdrop { background:#15193552 }
+dialog h2 { margin:26px 0 8px; font-size:25px; letter-spacing:-.7px }
+dialog p:first-of-type { color:var(--ink); font-weight:550; font-size:17px; margin-bottom:18px }
+.close { float:right; width:34px; height:34px; justify-content:center; border-radius:9px }
+.close svg { width:20px; height:20px }
+.references { display:flex; flex-wrap:wrap; gap:9px 14px; margin-top:16px; border-top:1px solid var(--line); padding-top:14px; align-items:center }
+.references a { color:var(--violet); font-size:14px; font-weight:600; gap:5px }
+.references a:hover { text-decoration:underline }
+.references svg { width:15px; height:15px }
+.references .source { font:13px ui-monospace,Menlo,monospace; padding:5px 8px; background:#f4f3ff; border-radius:6px }
+@media (max-width:1150px) {
+  body { display:block }
+  aside, #trail { display:none }
+  main { height:100dvh }
+  select { display:block }
+}
+@media (max-width:700px) {
+  header { min-height:58px; gap:6px; padding-inline:10px }
+  .switch svg, .hint, #level { display:none }
+  .switch button { padding:4px 8px }
+  .intro { padding-bottom:5px }
+  #summary { font-size:14px }
+  footer { justify-content:center }
+  .step { padding:16px }
+}
+@media (max-height:740px) {
+  .brand, header { min-height:56px }
+  footer { min-height:48px }
+  #menu h2 { margin-top:16px }
+  #menu a { min-height:36px }
+  .intro { padding-block:13px 8px }
+}
+</style>
+</head>
+<body>
+<aside>
+  <a class="brand" href="#context"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <rect width="40" height="40" rx="12" fill="#493bd0"/>
+  <path d="M9 23v-7m5.5 11V11M20 23v-7m5.5 11V11M31 23v-7" stroke="white" stroke-width="3.4" stroke-linecap="round"/>
+</svg> Mobber</a>
+  <nav id="menu" aria-label="Architecture diagrams"></nav>
+  <a class="guide" href="README.md" target="_blank" rel="noopener">Engineering guide</a>
+</aside>
+<main>
+  <header>
+    <nav id="trail" aria-label="Diagram path"></nav>
+    <select id="picker" aria-label="Architecture diagrams"></select>
+    <div class="switch" role="group" aria-label="View">
+      <button id="diagram">Diagram</button><button id="details">Details</button>
+    </div>
+  </header>
+  <section class="intro">
+    <h1 tabindex="-1"><span id="title"></span><span id="level"></span></h1>
+    <p id="summary"></p>
+  </section>
+  <div id="viewport" aria-label="Interactive diagram" role="region"></div>
+  <section id="reader" hidden aria-label="Implementation details"></section>
+  <footer>
+    <div class="hint"></div>
+    <div class="toolbar" role="group" aria-label="Zoom">
+      <button id="minus" aria-label="Zoom out">−</button>
+      <output id="scale" aria-label="Zoom level"></output>
+      <button id="plus" aria-label="Zoom in">+</button>
+      <button id="fit">Fit</button>
+    </div>
+  </footer>
+</main>
+<dialog aria-labelledby="detail-title">
+  <button class="close" aria-label="Close details"></button>
+  <div id="inspector"></div>
+</dialog>
+<script>
+'use strict';
+const ICONS = {
+  person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-5.6 7-5.6s7 2 7 5.6"/></svg>',
+  agent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="10" rx="2.4"/><path d="M12 4.5v3.5"/><circle cx="12" cy="3.4" r="1.2"/><circle cx="9.4" cy="13" r="1.1"/><circle cx="14.6" cy="13" r="1.1"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="14" rx="2.2"/><path d="M4.5 9.5h15"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-7.95A5 5 0 0 1 16 9a3.5 3.5 0 0 1 .5 6.97"/><path d="M7 18h9.5"/></svg>',
+  db: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6"/><path d="M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13h6l-1 8 8-10h-6z"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8-7 10-4-2-7-5.4-7-10V6z"/></svg>',
+  gateway: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16"/><path d="M9 7l-5 5 5 5"/><path d="M15 7l5 5-5 5"/></svg>',
+  graph: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M7 16l3.5-4 3 2.5L20 8"/></svg>',
+  code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8l-4 4 4 4"/><path d="M15 8l4 4-4 4"/></svg>',
+  network: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M12 7.2V13M12 13l-5 3M12 13l5 3"/></svg>',
+  key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3.5"/><path d="M10.5 10.5 20 20"/><path d="M16 16l2-2M18.5 18.5 20 17"/></svg>',
+  repo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h11a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z"/><path d="M6 16h13"/><path d="M9 4v9"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 4z"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 16h6"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17l9-10"/></svg>',
+  zoom: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5"/><path d="M19 5l-9 9"/><path d="M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg>',
+};
+
+// Coordinates in a three-column diagram. The same data supplies the text view.
+const speechRoot = 'speech/Sources/MobberSpeech/';
+const worker = speechRoot + 'main.swift';
+const tap = 'speech/CallAudio/AudioTap.swift';
+const DIAGRAMS = {
+  context:{
+    title:'System context', level:'C4 · Level 1', icon:'network',
+    summary:'One laptop captures the discussion. The operator chooses what reaches the room and Claude.',
+    nodes:[
+      {id:'operator',col:0,row:0.24,icon:'person',kind:'Person',name:'Facilitator',
+        text:'Controls recording, edits the design and approves decisions.',
+        detail:'The facilitator works in the private operator window. They can type notes and prepare a board without a microphone or a Claude account.', related:'component', files:['src/App.vue']},
+      {id:'audio',col:0,row:1.76,icon:'wave',kind:'Local input',name:'Mac audio',
+        text:'Provides the room microphone and audio playing on the Mac.',
+        detail:'Mobber can capture either input or both. The playback tap hears all applications, including notifications. Mobber has no access to the meeting roster. The speech worker infers who spoke from the audio.', related:'capture', files:['src/audio.ts',tap]},
+      {id:'mobber',col:1,row:1,detail:'The browser owns the meeting. The server runs local processes for speech and Claude. Only confirmed changes reach the live board.',icon:'wave',kind:'Software system',name:'Mobber',featured:true,
+        text:'Turns speech into a private transcript and keeps the team’s working design.',to:'container'},
+      {id:'team',col:2,row:0.24,icon:'person',kind:'People',name:'Design team',
+        text:'Follows the proposal, risks and decisions on a shared display.',
+        detail:'The projector is a read-only window on the same laptop. To include remote participants, share that window through the call application. The team can see whether recording is active.', related:'projector', files:['src/Projector.vue']},
+      {id:'claude',col:2,row:1.76,icon:'chat',kind:'External service',name:'Claude',
+        text:'Reviews the design and selected transcript text on request.',
+        detail:'The local Claude Code CLI sends the prompt to Anthropic using the signed-in subscription. Audio stays on the Mac. Returning a proposal does not change the design or approve a decision.', related:'code', files:['claude.ts']}
+    ],
+    edges:[
+      ['operator','mobber','Directs session'], ['audio','mobber','Speech'],
+      ['mobber','team','Live board'], ['mobber','claude','Text on request']
+    ]
+  },
+  container:{
+    title:'Containers', level:'C4 · Level 2', icon:'box', parent:'context',
+    summary:'The browser owns the meeting. A loopback server connects it to the speech worker and Claude Code.',
+    nodes:[
+      {id:'ui',col:0,row:1,icon:'box',kind:'Vue · TypeScript',name:'Operator app',
+        text:'Collects audio, edits the session and reviews Claude’s replies.',
+        detail:'App.vue owns the active session. The desk can display different tools while the transcript stays mounted and continues recording.',to:'component',files:['src/App.vue','src/Desk.vue']},
+      {id:'storage',col:0,row:0,icon:'db',kind:'Browser storage',name:'localStorage',
+        text:'Stores the full session and a separate view for the room.',
+        detail:'The key mobber.sessions.v1 contains all sessions. The first is active. A second key, mobber.room, holds the selected board or slide. A different browser profile or port has separate storage. Use one operator tab to avoid overwriting edits.', files:['src/App.vue','src/board.ts']},
+      {id:'room',col:1,row:0,icon:'screen',kind:'Vue · /#room',name:'Projector window',
+        text:'Reads the shared view and updates the second display.',
+        detail:'A second window renders a live board or a fixed slide. It rereads the room key when another window on the same origin changes storage.',to:'projector',files:['src/Projector.vue']},
+      {id:'node',col:1,row:1,icon:'gateway',kind:'Node.js · HTTP',name:'Local server',
+        text:'Serves the app and delegates work to local processes.',
+        detail:'The server owns process lifetimes. Transcript edits, the design and its revision log live in the browser.',to:'server',files:['server.ts']},
+      {id:'tap',col:2,row:0,icon:'wave',kind:'Swift · Core Audio',name:'System audio tap',
+        text:'Streams Mac playback to the browser as mono audio.',
+        detail:'MobberSystemAudio runs only during system capture. Its Core Audio tap leaves sound audible. Node relays samples to the browser and closes the helper’s input pipe when capture ends.',to:'capture',files:[tap,'server.ts']},
+      {id:'worker',col:2,row:1,icon:'wave',kind:'Swift · Core ML',name:'MobberSpeech',
+        text:'Cohere transcribes speech. Nemotron tracks speakers.',
+        detail:'A persistent process combines timed words with speaker activity. It keeps separate microphone and playback histories and reuses the loaded models.',to:'speech',files:[worker,'speech.ts']},
+      {id:'cli',col:2,row:2,icon:'chat',kind:'External CLI',name:'Claude Code',
+        text:'Sends text to Anthropic and streams a structured reply.',
+        detail:'Node checks the subscription and starts a restricted, tool-free command. The request can resume a previous conversation. The CLI keeps its own history.',to:'code',files:['claude.ts']}
+    ],
+    edges:[
+      ['ui','storage','Saves JSON'], ['storage','room','Room updates'], ['ui','node','Local HTTP'],
+      ['node','tap','Starts tap'], ['node','worker','Audio clips'], ['node','cli','Prompt']
+    ]
+  },
+  deployment:{
+    title:'Deployment',level:'Runtime',icon:'cloud',
+    summary:'After setup, capture and editing run locally. Only a submitted Claude request needs the remote service.',
+    nodes:[
+      {id:'windows',col:0,row:0,icon:'box',kind:'Browser',name:'Two Vue windows',
+        text:'The operator and projector share one browser origin.',
+        detail:'The same production bundle mounts App at / and Projector at /#room. A different port isolates browser storage. A second server started from the same directory still reads the same build.',files:['src/main.ts'],related:'projector'},
+      {id:'build',col:0,row:1,icon:'repo',kind:'Files on the Mac',name:'Production build',
+        text:'pnpm start type-checks Vue and builds dist/ with Vite.',
+        detail:'Node reads the files on each request. During another meeting, use pnpm test:design for an isolated rehearsal or build to another directory.',files:['package.json','vite.config.ts']},
+      {id:'node',col:1,row:0,icon:'network',kind:'Node.js',name:'Loopback server',
+        text:'Listens on 127.0.0.1 using port 4317 unless PORT is set.',
+        detail:'The local server is the parent process for speech, system capture and the CLI. It does not persist a meeting database.',to:'server',files:['server.ts']},
+      {id:'native',col:2,row:0,icon:'wave',kind:'Apple silicon',name:'Native helpers',
+        text:'Swift runs speech on macOS 14+ and the tap on 14.2+.',
+        detail:'pnpm speech builds the worker, fetches models and runs setup. pnpm call separately compiles MobberSystemAudio. Typed notes work without either helper.',files:['speech/Package.swift','package.json'],related:'speech'},
+      {id:'models',col:2,row:1,icon:'db',kind:'Files on the Mac',name:'Model weights',
+        text:'Core ML loads the speech models from local caches.',
+        detail:'Cohere and Nemotron use .mobber/models. WhisperKit and SpeakerKit use the Argmax cache under Documents. Model downloads happen during setup.',files:['speech/fetch.py',worker]},
+      {id:'cli',col:1,row:2,icon:'chat',kind:'Local process',name:'Claude Code',
+        text:'Runs for one submitted request with tools disabled.',
+        detail:'The server passes the text on stdin. Resume uses a conversation ID from the session, independently of the local meeting ID.',to:'code',files:['claude.ts']},
+      {id:'remote',col:2,row:2,icon:'cloud',kind:'Remote service',name:'Anthropic',
+        text:'Processes the prompt using the operator’s subscription.',
+        detail:'Text can include named speakers, the design, approved decisions and selected lines. Review the outgoing prompt in Preview text. No audio stream is sent to Claude.',files:['src/session.ts']}
+    ],
+    edges:[['windows','node','HTTP'],['build','windows','UI bundle'],['node','native','Starts'],['models','native','Loads locally'],['node','cli','Runs on send'],['cli','remote','Text only']]
+  },
+  component:{
+    title:'Operator app',level:'C4 · Level 3',parent:'container',icon:'box',
+    summary:'The transcript keeps running while the operator reviews suggestions. A human decides what to keep.',
+    nodes:[
+      {id:'input',col:0,row:0.24,icon:'wave',kind:'Transcript.vue',name:'Capture and notes',
+        text:'Adds timed speech or typed notes to the same transcript.',
+        detail:'Corrections keep the original turn positions. Adjacent turns with the same resolved speaker and source can share a paragraph. Unknown turns and notes stay separate.',to:'capture',files:['src/Transcript.vue','src/audio.ts']},
+      {id:'request',col:0,row:1.76,icon:'chat',kind:'Desk.vue',name:'Claude review',
+        text:'Prepares a request and keeps the completed reply in History.',
+        detail:'Checkpoints and engineering questions share one request path. A review can have pending edits. The operator can close it and come back later.',to:'code',files:['src/Desk.vue']},
+      {id:'state',col:1,row:0.24,icon:'repo',kind:'Session · session.ts',name:'Meeting state',
+        text:'Owns transcript lines, names, reviews and decisions.',
+        detail:'App.vue persists the active session along with earlier sessions. The user can switch after capture, transcription and review finish. Each switch remounts the desk and clears the wall.',files:['src/session.ts','src/App.vue']},
+      {id:'review',col:1,row:1.76,icon:'check',kind:'DesignReview.vue',name:'Review changes',
+        text:'Checks sources and asks the operator which edits to apply.',
+        detail:'Conflicting items cannot be applied. Edited wording and selections persist with the pending review. A rejected proposal leaves the working design alone.',to:'design',files:['src/DesignReview.vue','src/challenge.ts']},
+      {id:'editor',col:2,row:1.76,icon:'doc',kind:'Design.vue',name:'Working design',
+        text:'Combines reviewed proposals and manual edits in one log.',
+        detail:'Each change stores before and after values against an item ID. Restoring an earlier version appends a revision. Decisions stay in their own list.',files:['src/design.ts','src/Design.vue'],related:'design'},
+      {id:'board',col:2,row:0.24,icon:'screen',kind:'board.ts',name:'Board selection',
+        text:'Chooses the proposal and discussion points to display.',
+        detail:'Both windows render Board.vue from the same fields. The operator can publish this view independently of capture and Claude.',to:'projector',files:['src/board.ts','src/Board.vue']}
+    ],
+    edges:[['input','state','Turns'],['state','board','Topic and log'],['request','review','Suggestions'],['review','editor','Chosen edits'],['editor','board','Saved items'],['request','state','History']]
+  },
+  server:{
+    title:'Local server',level:'C4 · Level 3',parent:'container',icon:'gateway',
+    summary:'Node checks requests at the loopback boundary. Capture, speech and Claude have separate lifetimes.',
+    nodes:[
+      {id:'http',col:0,row:1,icon:'network',kind:'server.ts',name:'Request checks',
+        text:'Checks the Host, POST origin and X-Mobber header.',
+        detail:'Every request must use the exact loopback Host. POSTs also require the matching Origin and X-Mobber set to 1. The body limit is 1,600,000 bytes. The server assumes a local operator and has no remote login system.',files:['server.ts']},
+      {id:'files',col:0,row:0,icon:'repo',kind:'GET',name:'Static files',
+        text:'Reads the allowed HTML, JS, CSS and SVG files from dist/.',
+        detail:'The server allows the index, microphone worklet, icon and built assets. The URL fragment that selects the projector remains in the browser.',files:['server.ts','src/main.ts']},
+      {id:'speech',col:1,row:1,icon:'wave',kind:'speech.ts',name:'Speech bridge',
+        text:'Writes one base64 clip to stdin and reads a JSON line.',
+        detail:'POST /speech and POST /speakers share the same serial bridge. X-Session selects the meeting. X-Source distinguishes microphone and playback. The bridge rejects simultaneous clips and stops a worker after a 90-second timeout.',to:'speech',files:['speech.ts',worker]},
+      {id:'capture',col:1,row:0,icon:'wave',kind:'POST /system-audio',name:'Playback stream',
+        text:'Pipes one Core Audio helper’s stdout into the HTTP response.',
+        detail:'A second active capture gets HTTP 409. On disconnect Node closes the pipe to the helper, which releases the private tap.',to:'capture',files:['server.ts',tap]},
+      {id:'speakers',col:2,row:1,icon:'person',kind:'GET /speakers',name:'Active voices',
+        text:'Returns enrolled IDs for the requested session only.',
+        detail:'The bridge tracks IDs after successful introductions. The browser resolves the names. Another session’s audio or a worker restart clears active recognition even though names still appear in saved turns.',files:['speech.ts','src/audio.ts']},
+      {id:'claude',col:1,row:2,icon:'chat',kind:'POST /checkpoint',name:'Claude bridge',
+        text:'Streams JSON events for one active review at a time.',
+        detail:'The prompt limit is 200,000 characters. A second concurrent review gets HTTP 409. Closing the connection aborts the child process. Recording can continue while a request runs.',to:'code',files:['server.ts','claude.ts']},
+      {id:'browser',col:2,row:0,icon:'box',kind:'audio.ts',name:'Frame buffer',
+        text:'Reassembles stream chunks into 100 ms playback frames.',
+        detail:'HTTP chunks can end partway through a float. The unpack generator retains partial bytes until there are 6,400 bytes in a frame.',files:['src/streams.ts','src/audio.ts']}
+    ],
+    edges:[['http','files','GET'],['http','capture','Start'],['capture','browser','Binary stream'],['http','speech','PCM clips'],['speech','speakers','Enrolled IDs'],['http','claude','Prompt']]
+  },
+speech:{
+    title:'Speech worker',level:'C4 · Level 3',parent:'container',icon:'wave',
+    summary:'MobberSpeech matches word timings to speaker activity. Voice references stay in the Swift process.',
+    nodes:[
+      {id:'clip',col:0,row:1,icon:'wave',kind:'main.swift',name:'Incoming clip',
+        text:'Reads mono audio with its session ID and input source.',
+        detail:'Node writes the session UUID, an optional introduction ID and base64 Float32 samples. The <code>:call</code> suffix selects playback. The worker reuses model weights but separates microphone and playback histories. Audio from a different session resets both.',files:['speech.ts',worker],related:'capture'},
+      {id:'asr',col:1,row:0,icon:'doc',kind:'Transcription',name:'Cohere 2B',
+        text:'Decodes English speech into text and timed words.',
+        detail:'Transcript.swift uses FluidAudio’s Cohere Transcribe 2 pipeline in verbatim mode. If decoding fails or reaches a window cap, WhisperKit retries this clip. A successful fallback can still use Nemotron for attribution.',files:[speechRoot+'Transcript.swift',worker]},
+      {id:'tracker',col:1,row:1,icon:'wave',kind:'Speaker activity',name:'Nemotron 3 fast32',
+        text:'Estimates which voices are active every 10 milliseconds.',
+        detail:'Tracker carries streaming state across clips. A new anonymous voice needs 1.2 seconds of activity in this clip, or 3 seconds when a speaker is enrolled on this input. A shorter reply can match a known track or stay Unknown. Pausing preserves the tracker.',files:[speechRoot+'Tracker.swift']},
+      {id:'intro',col:0,row:2,icon:'person',kind:'POST /speakers',name:'Voice introduction',
+        text:'A person speaks alone for up to ten seconds on one input.',
+        detail:'The browser sends the sample with an opaque ID. On success it stores the display name against that ID. Introduction audio skips transcription, meeting time and Claude prompts. Renaming a numbered speaker changes the display mapping without creating a voice sample.',files:['src/audio.ts','src/Transcript.vue']},
+      {id:'voice',col:1,row:2,icon:'person',kind:'Voice matching',name:'SpeakerKit',
+        text:'Checks introductions and verifies suspected voice splits.',
+        detail:'SpeakerKit checks for three seconds of one voice and rejects a second voice lasting half a second or more. Nemotron associates the ID with a dominant track. A suspected split can be checked against the reference. If the primary pair fails to initialise, WhisperKit handles transcription and SpeakerKit handles speaker matching.',files:[speechRoot+'Voices.swift',worker]},
+      {id:'align',col:2,row:0.5,icon:'clock',kind:'Transcript.swift',name:'Word attribution',
+        text:'Assigns each word to the dominant track over its duration.',
+        detail:'A single identified voice can receive the whole clip. Otherwise Tracker sums activity over each timed word. Adjacent words with the same ID become a turn. If timings miss decoded text or attribution fails, the worker keeps the original text and reports a warning.',files:[speechRoot+'Transcript.swift',speechRoot+'Tracker.swift']},
+      {id:'output',col:2,row:1.85,icon:'db',kind:'audio.ts · session.ts',name:'Named turns',
+        text:'The browser adds the time offset and resolves speaker IDs.',
+        detail:'The worker returns a JSON line containing turns with relative start times. New IDs receive Speaker N labels. A missing ID displays as Unknown. Naming a track affects future matches to that ID. Moving a paragraph changes only its existing turns.',files:['src/audio.ts','src/session.ts'],related:'component'}
+    ],
+    edges:[['clip','asr','Samples'],['clip','tracker','Samples'],['intro','voice','Reference'],['voice','tracker','Enrolled ID'],['asr','align','Timed words'],['tracker','align','Active tracks'],['align','output','JSON turns']]
+  },
+  projector:{
+    title:'Room display',level:'C4 · Level 3',parent:'container',icon:'screen',
+    summary:'A live board follows saved changes. A slide keeps the text that was shared, even as the meeting continues.',
+    nodes:[
+      {id:'board',col:0,row:0.24,icon:'graph',kind:'board.ts',name:'Live board',
+        text:'Selects the saved proposal, risks, questions and decisions.',
+        detail:'boardFor prefers architecture. It looks for an explicit arrow flow before choosing up to three text points. Problem, requirements, constraints and assumptions supply fallbacks. Drafts and pending changes stay out of this selection.',files:['src/board.ts','src/Flow.vue'],related:'design'},
+      {id:'slide',col:0,row:1.76,icon:'doc',kind:'Desk.vue',name:'Snapshot slide',
+        text:'Freezes an answer, a design document or a decision.',
+        detail:'Only a decision slide carries the approval flag. A new challenge slide omits dismissed entries. Dismissing later does not rewrite an existing slide. Show board restores the current board.',files:['src/Desk.vue','src/challenge.ts']},
+      {id:'publish',col:1,row:1,icon:'screen',kind:'App.vue',name:'Share selection',
+        text:'Opens /#room and adds the clock and capture status.',
+        detail:'The operator starts sharing explicitly. A Vue effect publishes the selected content. Sharing a slide deliberately exposes that text. While the slide stays fixed, the time and capture status continue to update.',files:['src/App.vue']},
+      {id:'room',col:2,row:0.24,icon:'db',kind:'localStorage',name:'mobber.room',
+        text:'Holds a board or a slide in the current browser origin.',
+        detail:'The projector reads only this key. Both windows share a browser origin, so this selection is a display boundary. Clear screen, a session switch and operator page hide clear the room key.',files:['src/App.vue','src/board.ts']},
+      {id:'render',col:2,row:1.76,icon:'screen',kind:'Projector.vue',name:'Read-only display',
+        text:'Reads the key on load and again after storage changes.',
+        detail:'The projector uses Board.vue without operator controls, or renders the selected slide. When there is no shared value it shows a waiting screen. A new browser profile or port cannot see this room.',files:['src/Projector.vue','src/Board.vue']}
+    ],
+    edges:[['board','publish','Current state'],['slide','publish','Fixed text'],['publish','room','Room JSON'],['room','render','Storage event']]
+  },
+  capture:{
+    title:'Audio capture',level:'Walkthrough',icon:'wave',
+    summary:'Two independent inputs share one clock. Ten seconds on both tracks still count as ten seconds of discussion.',
+    nodes:[
+      {id:'mic',col:0,row:0.2,icon:'wave',kind:'Microphone',name:'Audio worklet',
+        text:'Collects 1,600 samples per frame at 16 kHz in the browser.',
+        detail:'getUserMedia requests mono audio with echo cancellation. The microphone worklet posts Float32 frames every 100 ms. On pause it flushes a partial frame, then signals completion.',files:['public/mic.js','src/audio.ts']},
+      {id:'call',col:0,row:1.8,icon:'wave',kind:'System playback',name:'Core Audio tap',
+        text:'Resamples all Mac playback to mono 16 kHz Float32 audio.',
+        detail:'MobberSystemAudio captures playback from every app. Node streams binary samples over POST /system-audio. The browser reassembles partial HTTP chunks into frames. Speaker leakage can duplicate sound across inputs. Mobber has no cross-source deduplication.',files:[tap,'src/streams.ts']},
+      {id:'buffer',col:1,row:0.55,icon:'clock',kind:'audio.ts · receive',name:'Shared window',
+        text:'Waits for quiet after 10 seconds or cuts at 18 seconds.',
+        detail:'The shortest active buffer determines how many frames are ready. After 100 frames, three quiet frames on every source trigger a flush. At 180 frames the window closes anyway. A gap over 20 frames between inputs or a stalled playback stream pauses capture.',files:['src/audio.ts','src/streams.ts']},
+      {id:'queue',col:1,row:1.95,icon:'gateway',kind:'audio.ts · flush',name:'Serial queue',
+        text:'Sends one voiced input at a time with the same start offset.',
+        detail:'Silence advances the clock. Only clips of at least 4,000 samples with a peak above 0.003 enter the queue. Processing more slowly than playback builds a backlog. More than four pending batches pauses capture. The Geeks panel tracks successful batches.',files:['src/audio.ts','src/diagnostics.ts']},
+      {id:'speech',col:2,row:1.95,icon:'wave',kind:'POST /speech',name:'MobberSpeech',
+        text:'Transcribes each clip and identifies speakers locally.',
+        detail:'The server sends each input to the same Swift worker. Microphone and playback use separate speaker histories. The worker returns turns with clip-relative timestamps.',to:'speech',files:['speech.ts',worker]},
+      {id:'turns',col:2,row:0.55,icon:'repo',kind:'session.turns',name:'Transcript order',
+        text:'Sorts this window by time, then appends its turns.',
+        detail:'In a window starting at 60 s, playback at +1 s comes before a mic turn at +4 s even if the mic request finished first. Earlier turns keep their line numbers for citations. The UI may group adjacent turns without merging the underlying records.',files:['src/audio.ts','src/session.ts'],related:'code'}
+    ],
+    edges:[['mic','buffer','Mic frames'],['call','buffer','Call frames'],['buffer','queue','Aligned clips'],['queue','speech','PCM'],['speech','turns','Timed turns']]
+  },
+  code:{
+    title:'Claude checkpoint',level:'Code path',icon:'chat',
+    summary:'A request snapshots the transcript. A completed reply updates History. Applying an edit is a separate choice.',
+    nodes:[
+      {id:'prepare',col:0,row:0.22,icon:'doc',kind:'session.ts · prepare',name:'Request snapshot',
+        text:'Captures the design, topic, decisions and relevant lines.',
+        detail:'Continuation sends new or corrected lines and a Claude conversation ID. Starting fresh with the design omits older unchanged lines and records those omissions for citation checks. A full restart sends all lines. The first successful fresh reply becomes the active thread.',files:['src/session.ts','test/session.test.ts']},
+      {id:'submit',col:1,row:0.22,icon:'gateway',kind:'Desk.vue · run',name:'Send to Claude',
+        text:'POSTs the prompt with an optional resume ID to Node.',
+        detail:'Only an explicit submit starts a request. The action selects the task. Challenge also selects a dedicated output schema. Recording can continue while the snapshot is in flight.',files:['src/Desk.vue','server.ts']},
+      {id:'cli',col:2,row:0.22,icon:'chat',kind:'claude.ts · checkpoint',name:'Claude Code',
+        text:'Checks subscription login and starts a tool-free CLI call.',
+        detail:'Node removes API-key environment overrides, verifies first-party subscription auth and runs claude --print with tools disabled. It sends the prompt on stdin and supplies the structured output schema. The child has a three-minute timeout.',files:['claude.ts']},
+      {id:'stream',col:2,row:1.78,icon:'code',kind:'streamedAnswer',name:'Response stream',
+        text:'Forwards preview text, then a final structured answer.',
+        detail:'The browser buffers incomplete JSON lines. A partial reply never advances sent markers. A disconnect, stop or malformed challenge leaves the draft available for retry. Invalid proposed edits can be dropped while preserving a complete answer.',files:['claude.ts','src/Desk.vue']},
+      {id:'history',col:1,row:1.78,icon:'db',kind:'session.ts · finishReview',name:'Saved review',
+        text:'Keeps the answer and marks only the captured lines sent.',
+        detail:'Suppose a request captured lines 1–12. Line 13 arrives while Claude responds. Afterward someone corrects line 8. The next continuation sends 8 and 13. History stores the original response separately from the working design.',files:['src/session.ts','src/App.vue']},
+      {id:'action',col:0,row:1.78,icon:'check',kind:'DesignReview.vue',name:'Operator review',
+        text:'Checks a proposal against its evidence before applying it.',
+        detail:'The operator can edit wording, accept a subset, discard or defer. Challenge answers also offer individual actions for risks and questions. No action here automatically records agreement.',to:'design',files:['src/DesignReview.vue','src/ChallengeList.vue']}
+    ],
+    edges:[['prepare','submit','Prompt'],['submit','cli','Local HTTP'],['cli','stream','Stream JSON'],['stream','history','Final result'],['history','action','Pending edits']]
+  },
+  design:{
+    title:'Design changes',level:'Walkthrough',icon:'doc',
+    summary:'Reviews preserve Claude’s original words. Revisions track the working design. Decisions record human approval.',
+    nodes:[
+      {id:'proposal',col:0,row:0,icon:'doc',kind:'design.ts',name:'Cited proposal',
+        text:'Resolves each target against the submitted item list.',
+        detail:'Target zero creates a new item. Other positions identify an item in that snapshot. Empty text removes an existing item. Every proposed edit must cite transcript lines available to this conversation. Mobber saves the exact cited strings.',files:['src/design.ts','src/session.ts']},
+      {id:'review',col:1,row:0,icon:'check',kind:'DesignReview.vue',name:'Evidence check',
+        text:'Blocks changed sources and stale target items.',
+        detail:'The operator reviews the evidence and edits the wording. applySuggestions checks selected sources again. commitDesign rejects duplicate items or stale changes before writing anything. Closing a review preserves its selections.',files:['src/DesignReview.vue','src/session.ts']},
+      {id:'challenge',col:0,row:1,icon:'chat',kind:'ChallengeList.vue',name:'Claude challenge',
+        text:'Offers a risk, question and test for each failure case.',
+        detail:'Dismiss hides an entry from future slides and can be undone. The original remains in History and the session export. Explore further drafts a question without sending it.',files:['src/ChallengeList.vue','src/challenge.ts'],related:'code'},
+      {id:'manual',col:1,row:1,icon:'doc',kind:'Design.vue',name:'Manual edit',
+        text:'A person writes a point or confirms a suggested risk.',
+        detail:'A confirmed challenge becomes a risk or open question without invented transcript citations. A manual edit can also move or remove an existing point. The design works without Claude.',files:['src/Design.vue','src/challenge.ts']},
+      {id:'revision',col:2,row:0.5,icon:'repo',kind:'commitDesign()',name:'Revision log',
+        text:'Appends before and after values against stable item IDs.',
+        detail:'One accepted batch creates one version. designItems reconstructs the document by replaying revisions. Restoring a version appends a compensating revision. The decision log stays intact.',files:['src/design.ts','test/design.test.ts']},
+      {id:'approval',col:1,row:2,icon:'check',kind:'Desk.vue · approve',name:'Approved decision',
+        text:'A person records what the team explicitly agreed.',
+        detail:'Approval adds text to session.decisions. Drafting an ADR, accepting a design change or showing a slide does not populate this list.',files:['src/Desk.vue','src/session.ts']},
+      {id:'board',col:2,row:2,icon:'screen',kind:'board.ts · boardFor',name:'Shared board',
+        text:'Shows the current proposal and decisions separately.',
+        detail:'Both exports contain the working design and approved decisions. The full session export adds original answers and transcript lines. Neither file contains pending edits or the revision log.',to:'projector',files:['src/board.ts','src/design.ts','src/session.ts']}
+    ],
+    edges:[['proposal','review','Sources'],['review','revision','Apply batch'],['challenge','manual','Edit first'],['manual','revision','Save'],['revision','board','Design items'],['approval','board','Agreement']]
+  }
+};
+const $ = selector => document.querySelector(selector);
+const el = { viewport:$('#viewport'), picker:$('#picker'), reader:$('#reader'), dialog:$('dialog') };
+const icons = {
+  wave:'M3 15V9m4.5 10V5M12 15V9m4.5 10V5M21 15V9',
+  screen:'M3 4h18v13H3z M12 17v4m-5 0h10',
+  arrow:'M5 12h14m-6-6 6 6-6 6',
+  chevron:'M9 6l6 6-6 6',
+  list:'M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5',
+  info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.5',
+  close:'M6 6l12 12M18 6 6 18'
+};
+for(const [key,d] of Object.entries(icons)){
+  ICONS[key] = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><path d="${d}"/></svg>`;
+}
+
+const role = {person:'person',wave:'audio',db:'data',repo:'data',chat:'external',cloud:'external'};
+const groups = [
+  ['Overview', ['context','container','deployment']],
+  ['Components', ['component','server','speech','projector']],
+  ['Walkthroughs', ['capture','code','design']]
+];
+const pages = Object.keys(DIAGRAMS);
+let activeScene = null;
+const narrow = matchMedia('(max-width: 940px), (max-height: 590px)');
+let details = narrow.matches;
+narrow.addEventListener('change',e=>changeView(e.matches));
+const width = 1040, height = 524, cardWidth = 262;
+const NS = 'http://www.w3.org/2000/svg';
+
+function nodeTop(n) {
+  return `<span class="node-top"><span class="symbol">${ICONS[n.icon]}</span>${n.kind}</span>`;
+}
+function buildNodeEl(n,dgm,canvas) {
+  const node = document.createElement(n.to ? 'a' : 'button');
+  node.className = 'node '+(role[n.icon] || '')+(n.to?' zoomable':'')+(n.featured?' featured':'');
+  node.dataset.node = n.id;
+  node.style.width = cardWidth+'px';
+  node.innerHTML = nodeTop(n) + `<span class="node-name">${n.name}</span><span class="node-text">${n.text}</span>`;
+  const action = n.to ? 'Open '+DIAGRAMS[n.to].title : 'Inspect details';
+  node.title = action;
+  node.setAttribute('aria-label', n.name+'. '+n.text+' '+action);
+  if(n.to){
+    node.href='#'+n.to;
+    node.querySelector('.node-top').innerHTML+=ICONS.arrow;
+    if(n.featured) node.innerHTML+=`<span class="drill">Explore containers ${ICONS.arrow}</span>`;
+  } else {
+    node.setAttribute('aria-haspopup','dialog');
+    node.querySelector('.node-top').innerHTML+=ICONS.info;
+  }
+  node.addEventListener('click',e=>{
+    if(dragMoved) e.preventDefault();
+    else if(!n.to) inspect(n, dgm);
+  });
+  node.draggable=false;
+  for (const event of ['mouseenter','mouseleave','focus','blur']) {
+    node.addEventListener(event,()=>highlightNode(canvas,dgm,n.id,event==='focus'||event==='mouseenter'));
+  }
+  node.addEventListener('focus',()=>{
+    if(!node.matches(':focus-visible') || !activeScene) return;
+    const r=node.getBoundingClientRect(), v=el.viewport.getBoundingClientRect();
+    if(r.left<v.left || r.top<v.top || r.right>v.right || r.bottom>v.bottom) fit();
+  });
+  return node;
+}
+
+function description(n, dgm, single=false){
+  const next=n.to || n.related;
+  const refs = (n.files||[]).map(path =>
+    `<a class="source" href="https://github.com/chrisbruford/mobber/blob/main/${path}" target="_blank" rel="noopener noreferrer" title="${path}">${path.split('/').pop()}${ICONS.ext}</a>`
+  );
+  const connections = dgm.edges.filter(e=>e.from===n.id||e.to===n.id).map(e=>{
+    const incoming=e.to===n.id;
+    const target=dgm.nodes.find(m=>m.id===(incoming?e.from:e.to));
+    return `<button data-step="${target.id}" class="${incoming?'incoming':''}" aria-label="${e.label} ${incoming?'from':'to'} ${target.name}">
+      ${e.label}<strong>${ICONS.arrow} ${target.name}</strong></button>`;
+  });
+  const link = next ? `<a href="#${next}">Explore ${DIAGRAMS[next].title} ${ICONS.arrow}</a>` : '';
+  return `${nodeTop(n)}<h2${single?' id="detail-title"':''}>${n.name}</h2>
+    <p>${n.text}</p><p>${n.detail}</p>
+    <div class="connections"><span class="caption">Connections</span>${connections.join('')}</div>
+    ${refs.length ? '<div class="references"><span class="caption">Source</span>'+refs.join('')+'</div>' : ''}
+    ${link ? '<div class="references">'+link+'</div>' : ''}`;
+}
+function inspect(n,dgm){
+  $('#inspector').className=role[n.icon]||'';
+  $('#inspector').innerHTML=description(n,dgm,true);
+  if(!el.dialog.open) el.dialog.showModal();
+  else $('.close').focus();
+  el.dialog.scrollTop=0;
+}
+document.addEventListener('click',e=>{
+  const id=e.target.closest('[data-step]')?.dataset.step;
+  if(!id) return;
+  if(details) {
+    const step=$('#step-'+id);
+    step.focus({preventScroll:true});
+    step.scrollIntoView({block:'start'});
+  } else {
+    const dgm=activeScene.dgm;
+    inspect(dgm.nodes.find(n=>n.id===id),dgm);
+  }
+});
+$('.close').innerHTML=ICONS.close;
+$('.close').onclick=()=>el.dialog.close();
+el.dialog.onclick=e=>{
+  if(e.target===el.dialog && e.clientX<el.dialog.getBoundingClientRect().left) el.dialog.close();
+};
+
+// Use measured cards and the same three columns on every machine, including offline.
+function buildScene(dgm){
+  const scene = document.createElement('div'); scene.className='scene';
+  const canvas = document.createElement('div'); canvas.className='canvas';
+  scene.appendChild(canvas);
+  const svg=document.createElementNS(NS,'svg');
+  svg.setAttribute('class','edges');
+  svg.setAttribute('width',width); svg.setAttribute('height',height);
+  svg.setAttribute('aria-hidden','true');
+  canvas.appendChild(svg);
+  const nodeEls={};
+  for (const n of dgm.nodes) {
+    nodeEls[n.id]=buildNodeEl(n,dgm,canvas);
+    canvas.appendChild(nodeEls[n.id]);
+  }
+  el.viewport.replaceChildren(scene);
+  const boxes={};
+  for (const n of dgm.nodes) {
+    const node=nodeEls[n.id], w=node.offsetWidth, h=node.offsetHeight;
+    const x=n.col*(width-cardWidth)/2, y=(height/2)+(n.row-1)*186-h/2;
+    node.style.left=x+'px'; node.style.top=y+'px';
+    boxes[n.id]={x,y,w,h,cx:x+w/2,cy:y+h/2};
+  }
+  dgm.edges.forEach((e,i)=>{
+    const a=boxes[e.from], b=boxes[e.to], dx=Math.sign(b.cx-a.cx), dy=Math.sign(b.cy-a.cy);
+    let pts;
+    if(dx===0) {
+      pts=[{x:a.cx,y:a.cy+dy*a.h/2},{x:b.cx,y:b.cy-dy*b.h/2}];
+    } else {
+      // Leave space for a label between bends and for the straight path through the centre.
+      const offset=dy*Math.max(0,Math.min(40,Math.abs(b.cy-a.cy)/2-34));
+      const p={x:a.cx+dx*a.w/2,y:a.cy+offset};
+      const q={x:b.cx-dx*b.w/2,y:b.cy-offset};
+      const mid=(p.x+q.x)/2;
+      pts=dy ? [p,{x:mid,y:p.y},{x:mid,y:q.y},q] : [p,q];
+    }
+    const path=document.createElementNS(NS,'path');
+    path.setAttribute('d',orthoPath(pts,14));
+    path.setAttribute('class','edge-path');
+    path.dataset.edge=i; path.dataset.from=e.from; path.dataset.to=e.to;
+    const tri=document.createElementNS(NS,'polygon');
+    tri.setAttribute('points',arrowTri(pts.at(-1),pts.at(-2)));
+    tri.setAttribute('class','edge-arrow'); tri.dataset.edge=i;
+    svg.append(path,tri);
+    const label=document.createElement('span');
+    label.className='edge-label'+(dx?'':' vertical');
+    label.textContent=e.label; label.dataset.edge=i;
+    label.style.left=((pts[0].x+pts.at(-1).x)/2+(dx?0:7))+'px';
+    label.style.top=((pts[0].y+pts.at(-1).y)/2-(dy?0:15))+'px';
+    canvas.appendChild(label);
+  });
+  return {dom:scene,canvas,dgm,fit:null,cw:width,ch:height};
+}
+/* Dev-only layout self-check. Enable by adding ?debug (or #debug) to the URL.
+   After each layout it verifies every edge's drawn endpoints actually land on
+   their source/target box, so a routing/coordinate regression is caught in the
+   console instead of by eye. */
+const DEBUG = /(\?|&|#)debug\b/.test(location.href);
+function auditEdges(scene){
+  const { canvas, dgm } = scene;
+  const box={};
+  canvas.querySelectorAll('.node').forEach(n=>{ box[n.dataset.node]={ x:parseFloat(n.style.left)||0, y:parseFloat(n.style.top)||0, w:n.offsetWidth, h:n.offsetHeight }; });
+  const TOL=10, near=(px,py,b)=> b && px>=b.x-TOL && px<=b.x+b.w+TOL && py>=b.y-TOL && py<=b.y+b.h+TOL;
+  const bad=[]; const paths=canvas.querySelectorAll('.edge-path');
+  paths.forEach(p=>{
+    const nums=(p.getAttribute('d')||'').match(/-?[\d.]+/g); if(!nums||nums.length<4) return;
+    const sx=+nums[0], sy=+nums[1], ex=+nums[nums.length-2], ey=+nums[nums.length-1];
+    const f=p.dataset.from, t=p.dataset.to;
+    const sOk=near(sx,sy,box[f]), eOk=near(ex,ey,box[t]);
+    if(!sOk||!eOk) bad.push(`${f}→${t} [${sOk?'':'start '}${eOk?'':'end '}off-box]`);
+  });
+  const nodes=[...canvas.querySelectorAll('.node')], labels=[...canvas.querySelectorAll('.edge-label')];
+  const svg=canvas.querySelector('.edges');
+  if (svg.clientWidth<scene.cw || svg.clientHeight<scene.ch) console.warn('[C4 audit] Edge layer clipped');
+  const gap=(a,b)=>Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom);
+  [...nodes,...labels].forEach((element,i,all)=>{
+    const rect=element.getBoundingClientRect();
+    const space=(element.matches('.node')?30:5)*scene.fit.s;
+    for (const previous of all.slice(0,i)) {
+      if(gap(rect,previous.getBoundingClientRect())<space) console.warn('[C4 audit] Crowded',element.dataset.node||element.textContent,previous.dataset.node||previous.textContent);
+    }
+  });
+  if(bad.length) console.warn(`[C4 audit] ${dgm.title}: ${bad.length}/${paths.length} edge(s) detached:`, bad);
+  else console.info(`[C4 audit] ${dgm.title}: all ${paths.length} edges attached ✓`);
+}
+
+/* ---- orthogonal path with rounded corners ---- */
+function orthoPath(pts, r){
+  if(pts.length<2) return '';
+  let d=`M${pts[0].x},${pts[0].y}`;
+  for(let i=1;i<pts.length-1;i++){
+    const p0=pts[i-1], p1=pts[i], p2=pts[i+1];
+    const v1x=p1.x-p0.x, v1y=p1.y-p0.y, v2x=p2.x-p1.x, v2y=p2.y-p1.y;
+    const l1=Math.hypot(v1x,v1y)||1, l2=Math.hypot(v2x,v2y)||1;
+    const rr=Math.min(r, l1/2, l2/2);
+    d+=` L${p1.x - v1x/l1*rr},${p1.y - v1y/l1*rr} Q${p1.x},${p1.y} ${p1.x + v2x/l2*rr},${p1.y + v2y/l2*rr}`;
+  }
+  const last=pts[pts.length-1];
+  d+=` L${last.x},${last.y}`;
+  return d;
+}
+function arrowTri(p, prev){
+  const ang=Math.atan2(p.y-prev.y, p.x-prev.x), sz=8.5;
+  const l=`${p.x - sz*Math.cos(ang) + sz*0.55*Math.sin(ang)},${p.y - sz*Math.sin(ang) - sz*0.55*Math.cos(ang)}`;
+  const r=`${p.x - sz*Math.cos(ang) - sz*0.55*Math.sin(ang)},${p.y - sz*Math.sin(ang) + sz*0.55*Math.cos(ang)}`;
+  return `${p.x},${p.y} ${l} ${r}`;
+}
+function highlightNode(canvas, dgm, id, on){
+  if(!on){ canvas.classList.remove('has-hover'); canvas.querySelectorAll('.hot').forEach(x=>x.classList.remove('hot')); return; }
+  canvas.classList.add('has-hover');
+  canvas.querySelector(`.node[data-node="${id}"]`)?.classList.add('hot');
+  dgm.edges.forEach((e,i)=>{
+    if(e.from===id||e.to===id){
+      const other = e.from===id?e.to:e.from;
+      canvas.querySelector(`.node[data-node="${other}"]`)?.classList.add('hot');
+      canvas.querySelectorAll(`[data-edge="${i}"]`).forEach(x=>x.classList.add('hot'));
+    }
+  });
+}
+
+function computeFit(cw, ch){
+  const vw=el.viewport.clientWidth, vh=el.viewport.clientHeight;
+  const s=Math.max(0.2,Math.min((vw-46)/cw,(vh-22)/ch,1.26));
+  return { s, tx:(vw-cw*s)/2, ty:(vh-ch*s)/2 };
+}
+function applyFit(scene){
+  const f=scene.fit;
+  // Keep some of the diagram in reach even after a fast trackpad scroll.
+  const limit=(offset,size,available)=>Math.min(available-100,Math.max(100-size*f.s,offset));
+  f.tx=limit(f.tx,width,el.viewport.clientWidth);
+  f.ty=limit(f.ty,height,el.viewport.clientHeight);
+  scene.dom.style.transform=`translate(${f.tx}px,${f.ty}px) scale(${f.s})`;
+  $('#scale').textContent=Math.round(f.s*100)+'%';
+}
+function fit(){
+  if(!activeScene) return;
+  activeScene.fit=computeFit(width,height);
+  applyFit(activeScene);
+}
+for(const [group,ids] of groups){
+  const heading=document.createElement('h2');
+  heading.textContent=group;
+  $('#menu').appendChild(heading);
+  const list=document.createElement('optgroup');
+  list.label=group;
+  for (const id of ids) {
+    const dgm=DIAGRAMS[id];
+    dgm.edges=dgm.edges.map(([from,to,label])=>({from,to,label}));
+    const a=document.createElement('a');
+    a.href='#'+id;
+    a.innerHTML=ICONS[dgm.icon]+dgm.title;
+    $('#menu').appendChild(a);
+    list.appendChild(new Option(dgm.title,id));
+  }
+  el.picker.appendChild(list);
+}
+$('.guide').innerHTML+=ICONS.ext;
+$('#diagram').innerHTML=ICONS.network+' Diagram';
+$('#details').innerHTML=ICONS.list+' Details';
+$('#fit').innerHTML=ICONS.zoom+' Fit';
+$('.hint').innerHTML=ICONS.arrow+' Open diagram '+ICONS.info+' Inspect step';
+function currentId(){
+  const id=location.hash.slice(1);
+  return pages.includes(id)?id:'context';
+}
+function showDiagram(){
+  const id=currentId(), dgm=DIAGRAMS[id];
+  if(el.dialog.open) el.dialog.close();
+  document.title=dgm.title+' · Mobber architecture';
+  el.picker.value=id;
+  $('#title').textContent=dgm.title;
+  $('#level').textContent=dgm.level;
+  $('#summary').textContent=dgm.summary;
+  const crumbs=[];
+  for(let p=dgm.parent;p;p=DIAGRAMS[p].parent) crumbs.unshift(`<a href="#${p}">${DIAGRAMS[p].title}</a>`);
+  $('#trail').innerHTML=['Architecture',...crumbs,'<strong>'+dgm.title+'</strong>'].join(ICONS.chevron);
+  for(const a of document.querySelectorAll('#menu a')){
+    if (a.hash==='#'+id) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  }
+  $('#diagram').setAttribute('aria-pressed',!details);
+  $('#details').setAttribute('aria-pressed',details);
+  el.reader.hidden=!details;
+  el.viewport.hidden=details;
+  $('footer').hidden=details;
+  if(details){
+    activeScene=null;
+    el.reader.innerHTML=dgm.nodes.map(n=>`<article id="step-${n.id}" tabindex="-1" class="step ${role[n.icon]||''}">${description(n,dgm)}</article>`).join('');
+    el.reader.scrollTop=0;
+  }else{
+    activeScene=buildScene(dgm);
+    fit();
+    if(DEBUG) auditEdges(activeScene);
+  }
+}
+function changeView(wantDetails){
+  if(details===wantDetails) return;
+  details=wantDetails;
+  showDiagram();
+}
+$('#diagram').onclick=()=>changeView(false);
+$('#details').onclick=()=>changeView(true);
+el.picker.onchange=()=>{location.hash=el.picker.value};
+window.addEventListener('hashchange',()=>{showDiagram();$('h1').focus({preventScroll:true})});
+window.addEventListener('resize',fit);
+let dragging=false, dragMoved=false, captured=false, dragStart=null;
+const MIN_S=0.2, MAX_S=3.2;
+el.viewport.addEventListener('pointerdown',(e)=>{
+  if(!activeScene || e.button!==0) return;
+  dragging=true; dragMoved=false; captured=false;
+  dragStart={ x:e.clientX, y:e.clientY, tx:activeScene.fit.tx, ty:activeScene.fit.ty, id:e.pointerId };
+});
+el.viewport.addEventListener('pointermove',(e)=>{
+  if(!dragging||!activeScene) return;
+  const dx=e.clientX-dragStart.x, dy=e.clientY-dragStart.y;
+  if(!dragMoved && Math.hypot(dx,dy)>5){
+    dragMoved=true;
+    el.viewport.classList.add('is-panning');
+    try{ el.viewport.setPointerCapture(dragStart.id); captured=true; }catch(_){}
+  }
+  if(dragMoved){
+    activeScene.fit.tx=dragStart.tx+dx;
+    activeScene.fit.ty=dragStart.ty+dy;
+    applyFit(activeScene);
+  }
+});
+function endDrag(e){
+  if(!dragging) return;
+  dragging=false;
+  el.viewport.classList.remove('is-panning');
+  if(captured){ try{el.viewport.releasePointerCapture(dragStart.id);}catch(_){} captured=false; }
+  // keep dragMoved truthy through the click event that immediately follows a
+  // drag-release (so it is suppressed), then clear it on the next tick.
+  setTimeout(()=>{ dragMoved=false; }, 0);
+}
+el.viewport.addEventListener('pointerup',endDrag);
+el.viewport.addEventListener('pointercancel',endDrag);
+
+function zoomAt(factor, mx, my){
+  if(!activeScene) return;
+  const f=activeScene.fit;
+  const ns=Math.max(MIN_S, Math.min(MAX_S, f.s*factor));
+  f.tx = mx - (mx-f.tx)*(ns/f.s);
+  f.ty = my - (my-f.ty)*(ns/f.s);
+  f.s=ns; applyFit(activeScene);
+}
+
+// Wheel: plain scroll = pan (trackpad-friendly); pinch / ctrl / ⌘ + scroll = zoom.
+el.viewport.addEventListener('wheel',(e)=>{
+  if(!activeScene) return;
+  e.preventDefault();
+  const rect=el.viewport.getBoundingClientRect();
+  if(e.ctrlKey || e.metaKey){
+    let factor=Math.exp(-e.deltaY*0.01);
+    factor=Math.max(0.6, Math.min(1.6, factor)); // clamp per event → never jumpy
+    zoomAt(factor, e.clientX-rect.left, e.clientY-rect.top);
+  } else {
+    activeScene.fit.tx -= e.deltaX;
+    activeScene.fit.ty -= e.deltaY;
+    applyFit(activeScene);
+  }
+},{passive:false});
+
+function zoomBy(factor){
+  zoomAt(factor,el.viewport.clientWidth/2,el.viewport.clientHeight/2);
+}
+$('#fit').onclick=fit;
+$('#minus').onclick=()=>zoomBy(1/1.18);
+$('#plus').onclick=()=>zoomBy(1.18);
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey || e.metaKey || e.altKey || el.dialog.open || e.target===el.picker) return;
+  const parent=DIAGRAMS[currentId()].parent;
+  if(e.key==='Escape' && parent) location.hash=parent;
+  if(e.key==='+' || e.key==='=') zoomBy(1.18);
+  if(e.key==='-') zoomBy(1/1.18);
+  if(e.key==='0') fit();
+});
+showDiagram();
+</script>
+</body>
+</html>
