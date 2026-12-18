@@ -4,6 +4,8 @@
 
 Mobber gives engineers a [shared design board](#the-room-board) on the projector and a private operator view on one laptop. It transcribes locally, tracks speakers and keeps a [living design document](#living-design-document). The team decides when to invite Claude into the discussion.
 
+The [engineering guide](docs/README.md) maps the running system with C4 diagrams and traces [audio into the transcript](docs/audio.md) and [Claude reviews into design revisions](docs/checkpoints.md).
+
 Proposed experiments include [a local facilitator for design sessions](local-llm.md) and [conversation branching](conversation-branching.md).
 
 ## Quick start

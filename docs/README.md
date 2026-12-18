@@ -1,0 +1,144 @@
+# How Mobber works
+
+Mobber runs on one operator’s laptop. **The browser owns the meeting.** Node serves the UI and connects it to native processes. A Swift worker converts audio into attributed text. Claude sees selected text when the operator sends a request. The projector shows what the operator chooses to share.
+
+[Setup and operation](../README.md) · [Product vision](../VISION.md) · [Audio and speakers](audio.md) · [Claude and the design](checkpoints.md) · [Interactive C4 explorer](mobber-c4.html)
+
+## Follow one idea through the system
+
+Suppose an engineer says “Billing could charge twice if we replay that event.”
+
+1. [Capture](audio.md) appends a timed `Turn` to the session. Its position gives it a stable transcript line number. A name correction changes how the line reads.
+2. [A checkpoint](checkpoints.md) takes a snapshot. Claude might propose a risk citing that line. The reply goes to **History**. The room still sees the previous design.
+3. The operator checks the source, edits the wording and applies it. [`commitDesign`](../src/design.ts) appends a revision. A live board can now show the risk.
+4. The team agrees to deduplicate by event ID. Only **Approve decision** adds that agreement to `session.decisions`. Restoring an earlier design leaves the agreement in place.
+
+The operator can also enter a risk manually. Both paths use the same revision and projection code. Recording, sending to Claude and showing the board are independent actions.
+
+## C4 level 1 · System context
+
+```mermaid
+flowchart TB
+    facilitator["Facilitator<br/>Operates the laptop"]
+    team["Engineering team<br/>In the room or on a call"]
+    mac["Mac audio<br/>Mic and playback"]
+    mobber["Mobber<br/>Shared design and<br/>private transcript"]
+    claude["Claude Code<br/>Installed CLI"]
+    anthropic["Anthropic<br/>Claude service"]
+    facilitator -->|Reviews edits| mobber
+    team -->|Reads the board| mobber
+    mac -->|Supplies audio| mobber
+    mobber -.->|Sends text on request| claude
+    claude -.->|Uses the signed-in account| anthropic
+```
+
+The call application has no direct integration with Mobber. System capture hears playback across the Mac. A participant on a call sees the board if someone shares the projector window through the call application.
+
+## C4 level 2 · Containers
+
+Here a container is a running application, process or data store. The two windows use the same bundle. The diagram separates them to show exactly how content reaches the wall.
+
+```mermaid
+flowchart TB
+    subgraph mb["Mobber on macOS"]
+        ui["Operator window<br/>Vue 3 and TypeScript"]
+        db[("localStorage<br/>Sessions and room")]
+        room["Projector window<br/>Vue at /#room"]
+        node["Loopback server<br/>Node.js"]
+        speech["MobberSpeech<br/>Swift and Core ML"]
+        tap["MobberSystemAudio<br/>Swift and Core Audio"]
+        ui -->|Writes JSON| db
+        db -->|Room updates| room
+        ui <-->|HTTP| node
+        node <-->|Clips and turns| speech
+        tap -->|Playback samples| node
+    end
+    cli["Claude Code<br/>External CLI on the Mac"]
+    node <-.->|Prompt and reply| cli
+```
+
+Open [`mobber-c4.html`](mobber-c4.html) from a local checkout to explore the diagrams. Select **Mobber → Operator app** for the component view. **Code** follows checkpoint dependencies. **Deployment** shows the processes on the Mac and the call to Anthropic. The HTML loads fonts and the ELK layout library from CDNs, with a fallback layout if unavailable. It runs separately from the app and uses no meeting data.
+
+## C4 level 3 · Operator app
+
+[`pnpm start`](../package.json) type-checks and builds with Vite, then runs [`server.ts`](../server.ts). The server reads files from `dist/` on each request. It binds to `127.0.0.1` on `PORT`, default `4317`. [`main.ts`](../src/main.ts) selects the root Vue component once, based on the URL fragment.
+
+The operator components share one reactive `Session`. The arrows below trace changes to that state. Only committed revisions and approved decisions feed the corresponding sections of the board.
+
+```mermaid
+flowchart TB
+    subgraph operator["Operator window"]
+        direction TB
+        capture["Transcript.vue + audio.ts<br/>Capture and correction"]
+        desk["Desk.vue<br/>Claude requests and review"]
+        session["session.ts<br/>Turns and reviews"]
+        editor["Design.vue<br/>Manual editing"]
+        design["design.ts<br/>Revision log"]
+        app["App.vue<br/>Session and projection"]
+        board["board.ts + Board.vue<br/>Select and render content"]
+        capture -->|Turns| session
+        desk -->|Replies| session
+        session -->|Accepted edits| design
+        editor -->|Manual edits| design
+        session -->|Session state| app
+        app -->|Selects content| board
+        design -->|Current items| board
+    end
+```
+
+### Source map
+
+| Responsibility | Entry points | What to look for |
+| --- | --- | --- |
+| Session lifetime | [App.vue](../src/App.vue), [session.ts](../src/session.ts) | The first session is active. Switching remounts the desk with a new session ID. |
+| Transcript | [Transcript.vue](../src/Transcript.vue), [audio.ts](../src/audio.ts), [streams.ts](../src/streams.ts) | Capture continues while the operator changes tabs within the desk. Display paragraphs retain the original turns. |
+| Local inference | [speech.ts](../speech.ts), [Swift worker](../speech/Sources/MobberSpeech/main.swift) | A long-lived worker keeps model weights and voice state between clips. |
+| Requests and reviews | [Desk.vue](../src/Desk.vue), [claude.ts](../claude.ts), [DesignReview.vue](../src/DesignReview.vue), [ChallengeList.vue](../src/ChallengeList.vue) | The desk owns request state. The session stores completed answers, pending proposals and review outcomes. |
+| Working design | [Design.vue](../src/Design.vue), [design.ts](../src/design.ts) | Replay revisions by item ID. Save a manual edit, apply a batch or restore an earlier version. |
+| Room display | [board.ts](../src/board.ts), [Board.vue](../src/Board.vue), [Projector.vue](../src/Projector.vue) | Both views render the same selected board. Only the operator gets editing controls. |
+
+## State and lifetime
+
+| Where | Contents | Lifetime |
+| --- | --- | --- |
+| `localStorage["mobber.sessions.v1"]` | JSON array of sessions, including transcript text, names, design revisions, reviews, decisions and Claude conversation IDs | Survives a reload and a server restart in the same browser profile and origin. A different port has separate storage. |
+| `localStorage["mobber.room"]` | Capture status and elapsed time plus either a board or a slide | Written during sharing. Cleared on session switch, clear screen, operator startup and page hide. |
+| Operator components | Raw sample buffers, queued work, request drafts, streamed previews and diagnostics | In memory. Reloading can lose unfinished work. |
+| Swift worker | Voice references, anonymous tracks and model state | Pause preserves them. Audio for a different session resets the voice state. Worker exit drops it. |
+| Claude Code | Conversation history managed by the CLI | Independent of browser storage. Mobber keeps the ID to resume the conversation. |
+
+[`App.vue`](../src/App.vue) deep-watches the sessions array and writes the full JSON value. Use **one operator tab per origin**. Two operators can overwrite each other’s state and a new operator window clears the shared view. There is no server-side session database or merge protocol. If a write fails, the operator sees a save warning. Export before leaving. The [Markdown exports](checkpoints.md#what-leaves-the-session) omit some internal state and cannot restore a running session.
+
+### How projection works
+
+`show()` opens a named `/#room` window. While sharing, a Vue effect writes the `Room` value. The projector reads it on load and again on each relevant `storage` event. It needs the same origin and browser profile. The room key limits what the UI renders. Both windows have access to the same origin’s storage, so share only the projector window with other people.
+
+- **Live board.** [`boardFor()`](../src/board.ts) reads saved design items. Architecture takes priority, then problem, requirements, constraints and assumptions. A recognised arrow flow takes the proposal area, otherwise the board uses up to three points from the chosen section. The topic, questions, risks, decisions and latest checkpoint time are selected separately.
+- **Slide.** The operator explicitly sends a snapshot of an answer, document or decision. Its content stays fixed while the capture indicator and clock update. **Show board** returns to the latest saved state.
+- **Private work.** Transcript drafts, pending edits and diagnostics stay outside `Room`. Projecting a Claude reply is an explicit disclosure of that reply. Keep new private fields off the object written to the room key.
+
+## Local HTTP contract
+
+[`server.ts`](../server.ts) checks the exact loopback `Host`. POST requests also require the matching `Origin` and `X-Mobber: 1`. The request body limit is 1,600,000 bytes. Audio methods require a Mobber session UUID in `X-Session`. The Claude conversation ID travels separately in JSON.
+
+| Route | Input | Response |
+| --- | --- | --- |
+| `GET /speakers` | `X-Session` | Active introduction IDs for that session, or an empty array. |
+| `POST /speakers` | Mono Float32 samples, `X-Speaker` UUID and `X-Source` of `mic` or `call` | Introduction result and active IDs. |
+| `POST /speech` | Mono Float32 samples, `X-Source` of `mic` or `call` | Clip-relative turns, optional warning, engine and worker memory. |
+| `POST /system-audio` | Empty body | Continuous binary stream of mono Float32 playback samples at 16 kHz. Closing the request releases the tap. |
+| `POST /checkpoint` | JSON with `prompt`, optional `session` and `challenge` flag | Newline-delimited JSON with optional deltas, then a completed answer or error. |
+
+Node allows one active system capture and one Claude request at a time. A second request of the same kind gets HTTP 409. The [speech bridge](../speech.ts) serialises access by rejecting a simultaneous clip. Capture and a Claude request can run together. Keep the server on loopback. These checks assume a local operator.
+
+## Make a change safely
+
+| Changing | Start with | Rehearse |
+| --- | --- | --- |
+| Session, board, prompt or revision rules | `pnpm test` | [Session](../test/session.test.ts), [board](../test/board.test.ts), [challenge](../test/challenge.test.ts) and [design](../test/design.test.ts) tests exercise the rules without Vue. |
+| Vue interactions or projection | `pnpm build` | [`pnpm test:design`](../test/design.check.ts) runs a separate preview with scripted Claude replies, a synthetic audio stream and a second window. |
+| Capture or speaker attribution | [Speech setup](../README.md#quick-start) and `pnpm test` | [`pnpm test:speech`](../test/speech.check.ts) uses synthetic voices. [`pnpm test:call`](../test/call.check.ts) exercises a test tap after `pnpm call`. |
+
+**During a live session**, a different port alone still leaves two processes reading the same `dist/` if they share a working directory. Use `pnpm test:design` for the isolated browser check. For a type-checked build use `pnpm build --outDir .mobber/check-build`. Keep real sessions, voice data and Claude IDs out of fixtures.
+
+[Conversation branching](../conversation-branching.md) and [local LLM assistance](../local-llm.md) are proposals. The current implementation keeps one active Claude conversation per session and runs speech inference locally.
