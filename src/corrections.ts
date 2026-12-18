@@ -11,7 +11,7 @@ export interface Candidate {
   target: string;
   from: string;
   to: string;
-  source: number; // Zero means the operator supplied this term.
+  source: number | null; // Line number, 0 for dictionary, null for context alone.
   evidence: string;
 }
 export interface Corrections {
@@ -24,7 +24,7 @@ export interface Corrections {
   lookbacks?: Lookback[];
 }
 export interface Lookback { term: string; through: number; from?: string }
-export type Proposal = Pick<Candidate,'line'|'from'|'to'|'source'> & {confirmed?: boolean};
+export type Proposal = Pick<Candidate,'line'|'from'|'to'|'source'>;
 export const maxCheckBytes = 5900;
 export const maxRules = 16;
 export interface Check {
@@ -34,13 +34,12 @@ export interface Check {
   focus?: string;
 }
 
-const sensitive = /\d|n['’]t\b|\b(no|not|never|none|without|cannot|must|shall|should|will|would|could|can|may|agreed|approved|always|only|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\b/i;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function validTerm(s: string) {
-  return s.length <= 50 && /^[\p{L}][\p{L}\d.'’+#-]*(?: [\p{L}\d.'’+#-]+){0,2}$/u.test(s);
+  return s.length > 0 && s.length <= 50 && s === s.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(s);
 }
 export function validPair(from: string, to: string) {
-  return validTerm(from) && validTerm(to) && !same(from,to) && !sensitive.test(from + ' ' + to);
+  return validTerm(from) && validTerm(to) && from !== to;
 }
 
 export function learn(rules: Rule[], rule: Rule) {
@@ -50,56 +49,54 @@ export function learn(rules: Rule[], rule: Rule) {
   return !found;
 }
 
-// Only keep the changed words. A sentence rewrite is not a reusable spelling preference.
-export function manualPair(before: string, after: string): Rule | undefined {
-  const a = before.trim().split(/\s+/), b = after.trim().split(/\s+/);
-  let start = 0;
-  while (start < a.length && a[start] === b[start]) start++;
-  while (a.length > start && b.length > start && a.at(-1) === b.at(-1)) { a.pop(); b.pop(); }
-  const from = a.slice(start).join(' ').replace(/[.,!?;:]+$/, '');
-  const to = b.slice(start).join(' ').replace(/[.,!?;:]+$/, '');
-  if (validPair(from,to)) return { kind:'prefer',from,to };
+export function positions(text: string, term: string) {
+  const matches: number[] = [];
+  if (!term) return matches;
+  for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term,i+1)) {
+    if (!/[\p{L}\d]/u.test((text[i-1] ?? '') + (text[i+term.length] ?? ''))) matches.push(i);
+  }
+  return matches;
 }
 
-// All matching here is literal. A wider quote can still describe the same rejected edit.
-function* positions(text: string, term: string) {
-  if (!term) return;
-  for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term,i+1)) {
-    if (!/[\p{L}\d]/u.test((text[i-1] ?? '') + (text[i+term.length] ?? ''))) yield i;
+// Use the same whole-term boundaries for highlighting and editing.
+export function excerptParts({target,from}: Candidate) {
+  const parts = [];
+  let start = 0;
+  for (const at of positions(target,from)) {
+    if (at < start) continue;
+    parts.push(target.slice(start,at));
+    start = at + from.length;
   }
+  return [...parts,target.slice(start)];
+}
+
+// A wider quote can describe the same edit. Preserve case when case is the entire change.
+function outcomes(text: string, from: string, to: string) {
+  if (!same(from,to)) {
+    text = text.toLowerCase();
+    from = from.toLowerCase();
+    to = to.toLowerCase();
+  }
+  return positions(text,from).map(at => text.slice(0,at)+to+text.slice(at+from.length));
 }
 
 export function rejected(target: string, from: string, to: string, rules: Rule[]) {
-  const text = target.toLowerCase();
-  const changes = new Set([...positions(target,from)].map(at =>
-    (target.slice(0,at)+to+target.slice(at+from.length)).toLowerCase()));
-  for (const rule of rules) {
-    if (rule.kind !== 'never') continue;
-    for (const at of positions(text,rule.from.toLowerCase())) {
-      if (changes.has(text.slice(0,at)+rule.to.toLowerCase()+text.slice(at+rule.from.length))) return true;
-    }
-  }
-  return false;
+  const changes = new Set(outcomes(target,from,to));
+  return rules.some(r => r.kind === 'never' && outcomes(target,r.from,r.to).some(t => changes.has(t)));
 }
 
 export function spelling(r: Rule) {
   return r.kind === 'protect' ? r.from : r.kind === 'prefer' ? r.to : '';
 }
 
-function preferred(rules: Rule[], from: string, to: string) {
-  return rules.some(r => r.kind === 'prefer' && r.from === from && r.to === to);
-}
-
 function grounded(c: Candidate, rules: Rule[]) {
   const { line, target, from, to, source, evidence } = c;
   if (!validPair(from,to)) return false;
-  const matches = [...positions(target,from)];
+  const matches = positions(target,from);
+  if (!matches.length) return false;
+  if (source === 0 && !rules.some(r => spelling(r) === to)) return false;
+  if (source && (line === source || !positions(evidence,to).length)) return false;
   const text = target.toLowerCase();
-  // The excerpt and edit split on the literal phrase. Reject partial or overlapping matches.
-  if (!matches.length || matches.length !== text.split(from.toLowerCase()).length-1) return false;
-  if (matches.length > 1 && (source || !preferred(rules,from,to))) return false;
-  if (!positions(text,to.toLowerCase()).next().done) return false;
-  if (source ? line === source || positions(evidence,to).next().done : !rules.some(r => spelling(r) === to)) return false;
   for (const rule of rules) {
     if (!source && rule.kind === 'prefer' && same(rule.from,from) && !same(rule.to,to)) return false;
     if (rule.kind !== 'protect') continue;
@@ -114,7 +111,7 @@ export function canOffer(s: Session, c: Candidate, rules: Rule[]) {
   return s.turns[c.line-1]?.text === c.target && (!c.source || s.turns[c.source-1]?.text === c.evidence) &&
     grounded(c,rules) && !s.corrections?.dismissed?.some(d =>
       d.line === c.line && d.target === c.target &&
-      same(d.target.replace(d.from,() => d.to), c.target.replace(c.from,() => c.to)));
+      outcomes(d.target,d.from,d.to).some(text => outcomes(c.target,c.from,c.to).includes(text)));
 }
 
 export function validRule(r: Rule) {
@@ -162,7 +159,7 @@ export function buildCheck(s: Session, rules: Rule[], checked: number, past?: Lo
 
 export function isProposal(item: unknown): item is Proposal {
   const p = item as Proposal;
-  return Number.isSafeInteger(p?.line) && p.line > 0 && Number.isSafeInteger(p.source) && p.source >= 0 &&
+  return Number.isSafeInteger(p?.line) && p.line > 0 && (p.source === null || Number.isSafeInteger(p.source) && p.source >= 0) &&
     typeof p.from === 'string' && typeof p.to === 'string' && p.from.length <= 50 && p.to.length <= 50;
 }
 
@@ -174,11 +171,7 @@ export function choices(check: Check, proposals: unknown) {
   for (const item of proposals) {
     if (!isProposal(item)) continue;
     const {line,from,to,source} = item;
-    if (check.focus) {
-      if (source !== 0 || to !== check.focus) continue;
-    } else if (line <= check.checked && source <= check.checked) {
-      if (source ? item.confirmed !== true : !preferred(check.rules,from,to)) continue;
-    }
+    if (check.focus && (source !== 0 || to !== check.focus)) continue;
     const target = lines.get(line);
     const evidence = source ? lines.get(source) : '';
     if (!target || evidence === undefined || result.some(c => c.line === line)) continue;

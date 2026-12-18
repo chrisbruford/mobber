@@ -45,7 +45,6 @@ watch(pending, async count => {
     participant.value?.focus();
   }
 });
-const corrections = ref<InstanceType<typeof LocalCorrections>>();
 const note = ref('');
 const list = ref<HTMLElement>();
 const edit = ref<HTMLDialogElement>();
@@ -144,7 +143,6 @@ function save() {
   } else if (speaker.value.trim() !== speakerName(props.session, turn)) {
     assignSpeaker(props.session, active.value, [turn], speaker.value.trim());
   }
-  corrections.value?.manual(turn.text,text.value.trim(),props.session.turns.indexOf(turn)+1);
   editTurn(turn,text.value.trim());
   edit.value?.close();
 }
@@ -192,7 +190,7 @@ watch([() => props.session.turns.length, pending], async () => {
         <Users />{{ enrolled.length ? 'Speakers (' + enrolled.length + ')' : 'Introduce speakers' }}
       </button>
     </div>
-    <LocalCorrections ref="corrections" :session :pending />
+    <LocalCorrections :session :pending />
   </div>
   <p v-if="error" role="alert">{{ error }}</p>
   <p v-if="recording && !introOpen && sources.includes('mic') && inputs.mic.silent >= 50" role="status" class="silence">No microphone signal. Check your input level.</p>

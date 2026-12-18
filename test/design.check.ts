@@ -69,9 +69,11 @@ const server = await preview({
       for await (const chunk of req) body += chunk;
       checks.push(body);
       if (localState === 'wait') await lateCheck.promise;
-      const repeat = JSON.parse(body).lines.length === 3;
+      const length = JSON.parse(body).lines.length;
+      const proposal = length === 4 ? {line:4,from:'cash',to:'cache',source:null} :
+        length === 3 ? {line:3,from:'cue',to:'queue',source:0} : {line:1,from:'cue',to:'queue',source:2};
       res.end(JSON.stringify(localState === 'ready' || localState === 'wait'
-        ? {state:'ready', proposals:[{line:repeat ? 3 : 1,from:'cue',to:'queue',source:repeat ? 0 : 2}], ms:1250} : {state:localState}));
+        ? {state:'ready', proposals:[proposal], ms:1250} : {state:localState}));
     });
     middlewares.use('/speakers', async (req, res) => {
       if (req.method === 'GET') return res.end('[]');
@@ -454,6 +456,20 @@ try {
     assert.match(await browser('get','text','.feed'),/Wait for my cue, then drain the queue\./);
     await click('Undo');
     assert.match(await browser('get','text','.feed'),/Wait for my cue, then drain the cue\./);
+    await click('Dismiss');
+    await browser('press','Escape');
+    await browser('fill','.compose textarea','Flush the cash on staging.');
+    await click('Add note');
+    await click('Edit entry 4');
+    await browser('fill','dialog[aria-label="Edit transcript"] textarea','Flush the cash on production.');
+    await click('Save changes');
+    assert.doesNotMatch(await browser('eval','localStorage.getItem("mobber.dictionaries.v1")'),/staging|production/);
+    await click('Review local corrections');
+    await click('Check now');
+    await browser('wait','--text','Inferred from context');
+    assert.doesNotMatch(await browser('get','text','.evidence'),/Also heard|dictionary/);
+    await click('Accept');
+    assert.match(await browser('get','text','.feed'),/Flush the cache on production\./);
     await browser('press','Escape');
     assert.equal(prompts.length, promptsBeforeCorrections);
     await click('Switch or start a session');

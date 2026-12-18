@@ -2,13 +2,12 @@
 import { computed, ref, toRef, watch } from 'vue';
 import { Check, ChevronRight, Pencil, SpellCheck, Undo2, X } from '@lucide/vue';
 import { timestamp, type Session } from './session';
-import { validPair, validTerm, type Rule } from './corrections';
+import { excerptParts, validPair, validTerm, type Rule } from './corrections';
 import { useCorrections } from './useCorrections';
 
 const props = defineProps<{ session:Session; pending:number }>();
-const { enabled,queue,status,checking,duration,check,decide,manual,message,undo,
+const { enabled,queue,status,checking,duration,check,decide,message,undo,
   books,scope,entries,changeScope,changeRule,storageError } = useCorrections(props.session,toRef(props,'pending'));
-defineExpose({manual});
 const panel = ref<HTMLDialogElement>();
 const item = computed(() => queue.value[0]);
 const state = computed(() => !enabled.value ? 'Off' : checking.value ? 'Checking…' :
@@ -17,7 +16,7 @@ const state = computed(() => !enabled.value ? 'Off' : checking.value ? 'Checking
 const editing = ref(false);
 const replacement = ref('');
 const invalid = ref(false);
-const parts = computed(() => item.value?.target.split(item.value.from) ?? []);
+const parts = computed(() => item.value ? excerptParts(item.value) : []);
 const repeated = computed(() => parts.value.length > 2);
 const selected = ref<number[]>([]);
 watch(item,() => { editing.value = false; invalid.value = false; selected.value = []; });
@@ -109,8 +108,9 @@ function saveRule() {
         <button class="icon" aria-label="Edit replacement" @click="editing=true; replacement=item.to"><Pencil/></button>
       </div>
       <p v-if="item.source" class="evidence"><strong>Also heard on #{{ item.source }}</strong> {{ item.evidence }}</p>
-      <p v-else class="evidence">Based on your local dictionary.</p>
-      <p v-if="invalid" role="alert">Choose a different term of up to three words. Check blocked pairs or use the transcript editor for substantial changes.</p>
+      <p v-else-if="item.source === 0" class="evidence">Based on your local dictionary.</p>
+      <p v-else class="evidence">Inferred from context by Qwen. Check the wording before accepting.</p>
+      <p v-if="invalid" role="alert">Choose a different term of up to 50 characters. Check blocked pairs or use the transcript editor for substantial changes.</p>
       <div class="row">
         <button class="primary" :disabled="repeated && !selected.length" @click="accept"><Check/>Accept</button>
         <button class="plain" @click="decide(item,'dismiss')">Dismiss</button>
@@ -124,7 +124,7 @@ function saveRule() {
 
     <details class="dictionary">
       <summary>Dictionary · {{ scope || 'This session' }} ({{ entries.length }})</summary>
-      <p>Dismiss skips one line. Accepted edits, protected terms and blocked pairs go into the selected dictionary. Short manual corrections are remembered while checks are on.</p>
+      <p>Accepted suggestions, protected terms and blocked pairs go into the selected dictionary. Editing a transcript line leaves the dictionary unchanged.</p>
       <label>Save and use terms in
         <select class="source" :value="newProject ? '+' : scope" @change="selectScope(($event.target as HTMLSelectElement).value)">
           <option value="">This session only</option>
@@ -155,7 +155,7 @@ function saveRule() {
           <label>Original term<input v-model="draft.from" required maxlength="50"></label>
           <label v-if="draft.kind !== 'protect'">Replacement term<input v-model="draft.to" required maxlength="50"></label>
         </div>
-        <small>Use up to three words. Numbers, commitments and negatives are excluded from replacements.</small>
+        <small>Use up to 50 characters per term.</small>
         <div class="row">
           <button class="primary" :disabled="!canSave">{{ editingRule === undefined ? 'Add rule' : 'Save rule' }}</button>
           <button v-if="editingRule !== undefined" class="plain" type="button" @click="clearDraft">Cancel</button>

@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
 import { applyCorrection, editTurn, type Session } from './session';
-import { canOffer, finishCheck, learn, manualPair, nextCheck, scheduleLookback, type Candidate, type Rule } from './corrections';
+import { canOffer, finishCheck, learn, nextCheck, scheduleLookback, type Candidate, type Rule } from './corrections';
 
 const key = 'mobber.dictionaries.v1';
 export function useCorrections(session: Session, pending: Ref<number>) {
@@ -70,11 +70,6 @@ export function useCorrections(session: Session, pending: Ref<number>) {
     settings().queue = queue.value;
     settings().checked = 0;
     message.value = 'Dictionary updated.';
-  }
-  function manual(before: string, after: string, line: number) {
-    undo.value = undefined;
-    const pair = manualPair(before,after);
-    if (enabled.value && pair) remember(pair,line-1);
   }
   function decide(item: Candidate, action:'accept'|'dismiss'|'protect'|'never', replacement = item.to, selected?: number[]) {
     if (!canOffer(session,item,rules.value)) return false;
@@ -177,6 +172,6 @@ export function useCorrections(session: Session, pending: Ref<number>) {
   onMounted(() => window.addEventListener('pagehide',stop));
   onBeforeUnmount(() => window.removeEventListener('pagehide',stop));
 
-  return {enabled,queue,status,checking,duration,check,decide,manual,message,undo,
+  return {enabled,queue,status,checking,duration,check,decide,message,undo,
     books,scope,entries,changeScope,changeRule,storageError};
 }
