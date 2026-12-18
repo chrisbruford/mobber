@@ -1,3 +1,4 @@
+import { canOffer, excerptParts, rejected, validPair, type Candidate, type Corrections, type Rule } from './corrections.ts';
 import { commitDesign, designItems, designMarkdown, parseSuggestions, plainText, type Revision, type Suggestion } from './design.ts';
 import { reviewText, type Challenge, type ChallengeState } from './challenge.ts';
 
@@ -11,7 +12,7 @@ export const actions = {
 };
 
 export type Action = keyof typeof actions;
-export interface Turn { speaker: string; text: string; time: number; call?: boolean; sent?: string }
+export interface Turn { speaker: string; text: string; time: number; call?: boolean; sent?: string; original?: string }
 export interface Review {
   action: Action;
   focus: string;
@@ -35,10 +36,28 @@ export interface Session {
   design?: Revision[];
   claude?: string;
   omittedLines?: number[];
+  corrections?: Corrections;
 }
 
 export function newSession(title = 'Untitled session'): Session {
   return { id: crypto.randomUUID(), title, seconds: 0, names: {}, turns: [], reviews: [], decisions: [] };
+}
+
+export function editTurn(turn: Turn, text: string) {
+  if (turn.text === text) return;
+  turn.original ??= turn.text;
+  turn.text = text;
+}
+
+export function applyCorrection(s: Session, item: Candidate, rules: Rule[], replacement: string, selected?: number[]) {
+  if (!canOffer(s,item,rules) || !validPair(item.from,replacement) ||
+      rejected(item.target,item.from,replacement,rules)) return false;
+  const pieces = excerptParts(item);
+  const indices = selected ?? (pieces.length === 2 ? [0] : []);
+  if (!indices.length || indices.some(i => !Number.isInteger(i) || i < 0 || i >= pieces.length-1)) return false;
+  const text = pieces.reduce((s,part,i) => s + (indices.includes(i-1) ? replacement : item.from) + part);
+  editTurn(s.turns[item.line-1]!,text);
+  return true;
 }
 
 export function timestamp(seconds: number) {

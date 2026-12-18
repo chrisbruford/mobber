@@ -23,6 +23,10 @@ async function scene(name: string) {
   if (record) await pause(2600);
 }
 
+const checks: string[] = [];
+let stops = 0;
+let localState = 'ready';
+const lateCheck = Promise.withResolvers<void>();
 let captures = 0;
 const finishClip = Promise.withResolvers<void>();
 const clips: string[] = [];
@@ -59,6 +63,18 @@ const challenge = {
 const server = await preview({
   configFile: false, build: { outDir: '.mobber/ui' }, preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'sample-discussion', configurePreviewServer({ middlewares }) {
+    middlewares.use('/corrections/stop', (_req,res) => { stops++; res.end('{}'); });
+    middlewares.use('/corrections', async (req,res) => {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      checks.push(body);
+      if (localState === 'wait') await lateCheck.promise;
+      const length = JSON.parse(body).lines.length;
+      const proposal = length === 4 ? {line:4,from:'cash',to:'cache',source:null} :
+        length === 3 ? {line:3,from:'cue',to:'queue',source:0} : {line:1,from:'cue',to:'queue',source:2};
+      res.end(JSON.stringify(localState === 'ready' || localState === 'wait'
+        ? {state:'ready', proposals:[proposal], ms:1250} : {state:localState}));
+    });
     middlewares.use('/speakers', async (req, res) => {
       if (req.method === 'GET') return res.end('[]');
       for await (const _ of req) { /* drain the introduction */ }
@@ -333,6 +349,131 @@ try {
     assert.doesNotMatch(await browser('get', 'text', '.board'), /Double billing/);
   }
   if (!record && !shots) {
+    // An older session has no corrections field. Keep its local checks out of Claude and the room.
+    const promptsBeforeCorrections = prompts.length;
+    assert.equal(checks.length,0);
+    await browser('set','viewport','1024','768');
+    for (const line of ['Use the retry cue.', 'The retry queue is busy.']) {
+      await browser('fill','.compose textarea',line);
+      await click('Add note');
+    }
+    await click('Share live board');
+    await browser('focus','.local-switch');
+    await browser('press','Space');
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'true');
+    await click('Review local corrections');
+    await click('Check now');
+    await browser('wait','--text','Also heard on #2');
+    assert.equal(checks.length,1);
+    assert.deepEqual(JSON.parse(checks[0]!),{
+      lines:[{id:1,text:'Use the retry cue.'},{id:2,text:'The retry queue is busy.'}], checked:0, rules:[],
+    });
+    assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.room")'), /retry cue|retry queue|corrections/);
+    await click('Accept');
+    assert.match(await browser('get','text','.feed'),/Use the retry queue/);
+    await click('Undo');
+    assert.match(await browser('get','text','.feed'),/Use the retry cue/);
+    await click('Never suggest this pair');
+    await click('Check now');
+    await browser('wait','--text','No corrections suggested.');
+    assert.equal(checks.length,2);
+    assert.deepEqual(JSON.parse(checks[1]!).rules,[{kind:'never',from:'cue',to:'queue'}]);
+    await browser('press','Escape');
+    await browser('reload');
+    await browser('wait','--text','Use the retry cue');
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'true');
+    await click('Review local corrections');
+    await browser('click','.dictionary summary');
+    await click('Remove rule for cue');
+    localState = 'pressure';
+    await click('Check now');
+    await browser('wait','--text','Paused for memory pressure');
+    localState = 'unavailable';
+    await click('Check now');
+    await browser('wait','--text','Local check unavailable');
+    localState = 'ready';
+    await click('Retry');
+    await browser('wait','--text','Also heard on #2');
+    await click('Dismiss');
+    await click('Check now');
+    await browser('wait','--text','No corrections suggested.');
+    assert.equal(checks.length,6);
+    await browser('select','.dictionary > label select','+');
+    await browser('fill','.dictionary form input','Fiction');
+    await click('Use project');
+    await browser('fill','.rule input','Raven');
+    await click('Add rule');
+    await click('Check now');
+    await browser('wait','--text','No corrections suggested.');
+    assert.equal(JSON.parse(checks.at(-1)!).focus,'Raven');
+    assert.deepEqual(JSON.parse(checks.at(-1)!).rules,[{kind:'protect',from:'Raven',to:''}]);
+    assert.match(await browser('eval','localStorage.getItem("mobber.dictionaries.v1")'),/Raven/);
+    assert.doesNotMatch(await browser('eval','localStorage.getItem("mobber.dictionaries.v1")'),/retry/);
+    await browser('press','Escape');
+    await browser('click','.local-switch');
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'false');
+    await click('Switch or start a session');
+    await click('New session');
+    assert.ok(stops>0);
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'false');
+    await click('Review local corrections');
+    await browser('click','.dictionary summary');
+    assert.equal((await browser('get','count','.dictionary .entry')).trim(),'0');
+    await browser('select','.dictionary > label select','Project · Fiction');
+    assert.match(await browser('get','text','.dictionary .entry'),/Raven/);
+    await browser('press','Escape');
+    for (const line of ['A retry cue.', 'The retry queue is empty.']) {
+      await browser('fill','.compose textarea',line);
+      await click('Add note');
+    }
+    localState = 'wait';
+    await browser('click','.local-switch');
+    await click('Review local corrections');
+    await click('Check now');
+    await browser('wait','--text','Checking…');
+    await browser('press','Escape');
+    await browser('click','.local-switch');
+    lateCheck.resolve();
+    await browser('wait','--text','Off');
+    assert.doesNotMatch(await browser('get','text','.local-strip'),/to review/);
+    localState = 'ready';
+    await browser('click','.local-switch');
+    await click('Review local corrections');
+    await click('Check now');
+    await browser('wait','--text','Also heard on #2');
+    await click('Accept');
+    await browser('press','Escape');
+    await browser('fill','.compose textarea','Wait for my cue, then drain the cue.');
+    await click('Add note');
+    await click('Review local corrections');
+    await click('Check now');
+    await browser('wait','--text','Based on your local dictionary.');
+    assert.equal((await browser('get','count','.excerpt input')).trim(),'2');
+    assert.equal((await browser('is','enabled','.suggestion .primary')).trim(),'false');
+    await browser('focus','.excerpt mark:last-of-type input');
+    await browser('press','Space');
+    await click('Accept');
+    assert.match(await browser('get','text','.feed'),/Wait for my cue, then drain the queue\./);
+    await click('Undo');
+    assert.match(await browser('get','text','.feed'),/Wait for my cue, then drain the cue\./);
+    await click('Dismiss');
+    await browser('press','Escape');
+    await browser('fill','.compose textarea','Flush the cash on staging.');
+    await click('Add note');
+    await click('Edit entry 4');
+    await browser('fill','dialog[aria-label="Edit transcript"] textarea','Flush the cash on production.');
+    await click('Save changes');
+    assert.doesNotMatch(await browser('eval','localStorage.getItem("mobber.dictionaries.v1")'),/staging|production/);
+    await click('Review local corrections');
+    await click('Check now');
+    await browser('wait','--text','Inferred from context');
+    assert.doesNotMatch(await browser('get','text','.evidence'),/Also heard|dictionary/);
+    await click('Accept');
+    assert.match(await browser('get','text','.feed'),/Flush the cache on production\./);
+    await browser('press','Escape');
+    assert.equal(prompts.length, promptsBeforeCorrections);
+    await click('Switch or start a session');
+    await click('New session');
     // No microphone permission or real device. Exercise the worklet with a synthetic MediaStream.
     await browser('eval', `navigator.mediaDevices.getUserMedia = async () => {
       const context = new AudioContext();
@@ -445,6 +586,7 @@ try {
   }
   console.log('Checkpoint, review, retry, session isolation, room board, projector privacy and Ask Claude passed.');
 } finally {
+  lateCheck.resolve();
   finishClip.resolve();
   await server.close();
   await browser('close');

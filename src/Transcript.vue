@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, toRef, watch } from 'vue';
 import { ArrowUp, AudioLines, Check, ChevronDown, FileText, Mic, Pause, Pencil, Play, ShieldCheck, Users, X } from '@lucide/vue';
+import LocalCorrections from './LocalCorrections.vue';
 import { useAudio } from './audio';
 import SpeechStats from './SpeechStats.vue';
 import { labels, type Mode, type Source } from './streams';
-import { assignSpeaker, nameVoice, numberedVoice, speakerName, timestamp, transcriptBlocks, type Session, type Turn } from './session';
+import { editTurn, assignSpeaker, nameVoice, numberedVoice, speakerName, timestamp, transcriptBlocks, type Session, type Turn } from './session';
 import type { Capture } from './board';
 
 const props = defineProps<{ session: Session; expanded: boolean }>();
@@ -142,7 +143,7 @@ function save() {
   } else if (speaker.value.trim() !== speakerName(props.session, turn)) {
     assignSpeaker(props.session, active.value, [turn], speaker.value.trim());
   }
-  turn.text = text.value.trim();
+  editTurn(turn,text.value.trim());
   edit.value?.close();
 }
 // On narrow screens the status line can wrap when transcription finishes.
@@ -189,6 +190,7 @@ watch([() => props.session.turns.length, pending], async () => {
         <Users />{{ enrolled.length ? 'Speakers (' + enrolled.length + ')' : 'Introduce speakers' }}
       </button>
     </div>
+    <LocalCorrections :session :pending />
   </div>
   <p v-if="error" role="alert">{{ error }}</p>
   <p v-if="recording && !introOpen && sources.includes('mic') && inputs.mic.silent >= 50" role="status" class="silence">No microphone signal. Check your input level.</p>
@@ -275,7 +277,7 @@ watch([() => props.session.turns.length, pending], async () => {
     <p v-if="mode === 'call'"><strong>Your microphone stays off.</strong> To include your voice, choose <strong>{{ labels.both }}</strong>.</p>
     <p v-if="mode !== 'mic'">Mobber captures audio from <strong>all apps on this Mac</strong>, including notifications and other calls. It doesn’t notify participants. Pause Mobber when the meeting ends.</p>
     <p v-if="mode === 'both'"><strong>Muting your call leaves Mobber’s microphone on.</strong> Headphones help prevent echo.</p>
-    <p>Ask everyone first. Mobber processes audio on this Mac and discards it after transcription. Text stays in this browser until you send it to Claude.</p>
+    <p>Ask everyone first. Mobber processes audio on this Mac and discards it after transcription. Local corrections can check text on this Mac if enabled. Only submitted requests go to Claude.</p>
     <div class="row">
       <button class="plain" @click="consent?.close()">Cancel</button>
       <button class="primary" @click="confirmRecording"><AudioLines v-if="mode === 'call'"/><Mic v-else/>{{ mode === 'mic' ? 'Start microphone' : 'Start recording' }}</button>
@@ -326,6 +328,7 @@ watch([() => props.session.turns.length, pending], async () => {
       <label v-if="Object.hasOwn(session.names, current.speaker)" class="check">
         <input type="checkbox" v-model="rename">Rename this voice throughout the session
       </label>
+      <details v-if="current.original && current.original !== current.text"><summary>Original wording</summary><p>{{ current.original }}</p></details>
       <label>Text<textarea ref="editText" v-model="text" rows="5" required></textarea></label>
       <button class="primary" :disabled="!speaker.trim() || !text.trim()">Save changes</button>
     </form>

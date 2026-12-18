@@ -1,6 +1,6 @@
 # A local facilitator for Mobber
 
-**Status** — Proposed experiment. Mobber already transcribes on the Mac. The local language model described here hasn't been integrated or benchmarked.
+**Status** — [Local transcript corrections](README.md#5-enable-local-transcript-corrections-optional) are available as an opt-in experiment with Qwen 3.5 9B. See the [implementation plan and verification notes](local-corrections-plan.md). The facilitator described below remains a proposal.
 
 The [room board](VISION.md) should help someone who walks in halfway through a discussion understand the design. Keeping it current takes attention away from the engineer operating Mobber. Could a local model prepare a private draft of what changed, ready for the next natural pause?
 

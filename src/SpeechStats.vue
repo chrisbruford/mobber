@@ -92,9 +92,9 @@ dd { margin: 4px 0 0; font-weight: 600; overflow-wrap: anywhere }
 .trend { display: grid; grid-template-columns: 95px 1fr 90px; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px }
 .trend svg { width: 100%; height: 30px; background: #f4f5fa; stroke: var(--purple); stroke-width: 3 }
 .trend span { text-align: right; color: var(--muted) }
-/* Leave the recording status visible on short laptop screens. */
-@media (min-width: 901px) and (max-height: 750px) {
-  #speech-stats { padding-block: 12px 16px; max-height: min(100dvh - 70px, max(240px, 100dvh - 300px)) }
+/* Leave recording and local correction controls visible on short laptop screens. */
+@media (min-width: 901px) and (max-height: 850px) {
+  #speech-stats { padding-block: 12px 16px; max-height: min(100dvh - 70px, max(240px, 100dvh - 360px)) }
   .summary { margin-top: 8px; padding-block: 12px }
   dl { margin-block: 14px; row-gap: 12px }
 }
