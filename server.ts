@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { infer, requestBody, stopInference } from './inference.ts';
 import { checkpoint } from './claude.ts';
 import { introducedSpeakers, transcribe } from './speech.ts';
 
@@ -11,6 +12,13 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const types: Record<string,string> = { js:'text/javascript', css:'text/css', html:'text/html', svg:'image/svg+xml' };
 let reviewing = false;
 let capturing = false;
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    stopInference();
+    process.kill(process.pid, signal);
+  });
+}
 
 createServer(async (req, res) => {
   function fail(status: number, error: string) {
@@ -90,6 +98,22 @@ createServer(async (req, res) => {
         return fail(400, 'Invalid speaker.');
       }
       return res.end(JSON.stringify(await transcribe(id, body, typeof speaker === 'string' ? speaker : undefined, source === 'call')));
+    }
+    if (path === '/corrections' || path === '/corrections/stop') {
+      const owner = req.headers['x-session'];
+      if (typeof owner !== 'string' || !uuid.test(owner) || body.length > 40000) return fail(400, 'Invalid local check.');
+      if (path === '/corrections/stop') {
+        stopInference(owner);
+        return res.end('{}');
+      }
+      const check = requestBody(JSON.parse(body.toString()));
+      if (!check) return fail(400, 'Invalid local check.');
+      if (res.destroyed) return;
+      const controller = new AbortController();
+      res.on('close', () => controller.abort());
+      const result = await infer(owner,check,controller.signal);
+      if (!res.destroyed) res.end(JSON.stringify(result));
+      return;
     }
     if (path !== '/checkpoint') return fail(404, 'Not found');
     if (reviewing) return fail(409, 'A checkpoint is already running.');

@@ -87,6 +87,26 @@ pnpm start
 
 In a new session, select **Try a sample discussion → Checkpoint → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply and any proposed design changes appear in the operator window. Mobber uses the signed-in subscription and requires no API key. Use a recent Claude Code release with structured output support. We tested with 2.1.350.
 
+### 5. Enable local transcript corrections (optional)
+
+**Local corrections** starts off in every new session. Leave it off to use Mobber without Ollama. The switch below the recording controls remembers your choice for that session in this browser. It works independently of recording, Claude and the projector.
+
+Install [Ollama](https://ollama.com/download) and make sure the `ollama` command is on the path in the terminal running Mobber. With Ollama running, download the model once.
+
+```sh
+ollama pull qwen3.5:9b
+```
+
+Mobber starts its own loopback Ollama process with cloud disabled when a candidate needs checking. It never installs a model. Allow memory for both speech and the model. In a short rehearsal on a 48 GB M5 Pro, the model used roughly 8–10 GiB and macOS sometimes reported memory pressure. Leave it off if the Mac struggles.
+
+1. Turn on **Local corrections**. Open the status or review count beside it. **Check now** also works with paused speech and typed notes. To rehearse, add “Put failed deliveries on the retry cue.” and “How long do deliveries stay in the retry queue?” as two separate notes.
+2. About once a minute, Mobber checks new material against up to three minutes of recent text. It looks for similar spellings and sounds, including protected terms and previous corrections. Only candidate excerpts and their evidence go to local Qwen. It can choose to keep or fix a phrase. If there are no candidates, the model stays idle. Checks wait for transcription and pause under macOS memory pressure. If the model is unavailable, fix the setup and choose **Retry**.
+3. Review each proposed edit against the cited wording. **Accept** changes that clip. Use the pencil to adjust the replacement first. **Dismiss** skips that pair on this line. **Never suggest this pair** blocks the substitution. **Protect** preserves a term. **Undo** reverses the last review while it is still available. The regular transcript editor shows the original wording.
+4. Expand **Dictionary** to add, edit or remove rules. Accepted changes and short manual edits made while checks are enabled supply future candidates. Rules stay in this session by default. To reuse them, explicitly choose **Personal** or **New project** and select the same dictionary in another session on this browser. New rules then go into that dictionary. Session rules continue to apply. Switching dictionaries clears the pending queue. Only short terms and counts are shared.
+5. Switching off cancels work and stops Mobber's private model process. You can still review queued suggestions and edit the transcript. Only accepted wording goes into exports and future submitted checkpoints. Original wording, local suggestions and dictionaries stay private to the operator.
+
+This is an experiment in English technical vocabulary. Some errors will have no candidate. Checks use up to 48 recent lines and 5,400 characters, skip individual lines over 1,200 characters, and consider up to six options per pass. Look at the evidence before accepting anything. See the [implementation plan](local-corrections-plan.md).
+
 ## Troubleshooting
 
 | Symptom | What to check |
