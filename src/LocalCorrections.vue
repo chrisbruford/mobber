@@ -3,15 +3,15 @@ import { computed, ref, toRef, watch } from 'vue';
 import { Check, ChevronRight, LoaderCircle, Pencil, RefreshCw, ShieldCheck, SpellCheck, Undo2, X } from '@lucide/vue';
 import { timestamp, type Session } from './session';
 import { excerptParts, validPair, validTerm, type Rule } from './corrections';
-import { localModels, claudeModels, isClaudeModel } from './models';
+import { modelName } from './models';
+import { models } from './useModels';
 import { useCorrections } from './useCorrections';
 
 const props = defineProps<{ session:Session; pending:number }>();
-const { enabled,model,remote,queue,status,checking,duration,check,stop,decide,message,undo,
+const { enabled,model,remote,available,queue,status,checking,duration,check,stop,decide,message,undo,
   books,scope,entries,changeScope,changeRule,storageError } = useCorrections(props.session,toRef(props,'pending'));
 const panel = ref<HTMLDialogElement>();
-const modelName = computed(() => isClaudeModel(model.value)
-  ? 'Claude ' + claudeModels[model.value] : localModels[model.value]);
+const selectedName = computed(() => (remote.value ? 'Claude ' : '') + modelName(model.value));
 const item = computed(() => queue.value[0]);
 const schedule = computed(() => remote.value
   ? 'Ask Claude every minute, including earlier lines' : 'Check for corrections every minute on this Mac');
@@ -60,7 +60,7 @@ function saveRule() {
 
 <template>
   <div class="local-strip">
-    <button class="local-switch" role="switch" :aria-checked="enabled" :aria-label="schedule" :title="schedule"
+    <button class="local-switch" role="switch" :aria-checked="enabled" :disabled="!available && !enabled" :aria-label="schedule" :title="schedule"
       :aria-describedby="remote ? 'claude-checks' : undefined" @click="enabled = !enabled"><i></i></button>
     <button class="open-checks" aria-haspopup="dialog" title="Review corrections and edit dictionary"
       :aria-label="`Review ${remote ? 'Claude' : 'local'} corrections, ${queue.length} to review`"
@@ -68,18 +68,23 @@ function saveRule() {
       Corrections<b v-if="queue.length">{{ queue.length }}</b><ChevronRight v-else/>
     </button>
     <button class="refresh-check" :aria-label="refresh" :title="refresh"
-      :aria-describedby="remote ? 'claude-checks' : undefined" :disabled="!checking && (!!pending || !session.turns.length)"
+      :aria-describedby="remote ? 'claude-checks' : undefined" :disabled="!checking && (!available || !!pending || !session.turns.length)"
       @click="checking ? stop() : check(true)">
       <LoaderCircle v-if="checking"/><RefreshCw v-else/>
     </button>
     <label class="correction-model">
-      <ShieldCheck v-if="!remote && modelName"/>
-      <select class="source" v-model="model" aria-label="Correction model" :title="modelName">
+      <ShieldCheck v-if="!remote && available"/>
+      <select class="source" v-model="model" aria-label="Correction model" :title="selectedName">
+        <option v-if="!available" :value="model" disabled>
+          {{ available === undefined ? 'Finding models…' : session.corrections?.model ? 'Unavailable · ' + selectedName : 'Choose a model' }}
+        </option>
         <optgroup label="On this Mac · Ollama">
-          <option v-for="(label,id) in localModels" :key="id" :value="id">{{ label }}</option>
+          <option v-if="!models.local?.length" disabled>{{ models.local ? 'No local models found' : 'Looking for Ollama…' }}</option>
+          <option v-for="id in models.local" :key="id" :value="id" :title="id">{{ modelName(id) }}</option>
         </optgroup>
         <optgroup label="Remote · Anthropic">
-          <option v-for="(label,id) in claudeModels" :key="id" :value="id">Claude {{ label }}</option>
+          <option v-if="!models.claude?.length" disabled>{{ models.claude ? 'No Claude models found' : 'Looking for Claude…' }}</option>
+          <option v-for="id in models.claude" :key="id" :value="id" :title="id">Claude {{ modelName(id) }}</option>
         </optgroup>
       </select>
     </label>

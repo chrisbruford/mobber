@@ -25,6 +25,7 @@ async function scene(name: string) {
 
 const checks: string[] = [];
 const correctionRequests: {path?:string; model:unknown}[] = [];
+let claudeModels = ['claude-sonnet-5-5','claude-haiku-5-5','claude-fable-5-2'];
 let stops = 0;
 let localState = 'ready';
 let lateCheck = Promise.withResolvers<void>();
@@ -64,6 +65,8 @@ const challenge = {
 const server = await preview({
   configFile: false, build: { outDir: '.mobber/ui' }, preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'sample-discussion', configurePreviewServer({ middlewares }) {
+    middlewares.use('/models/local', (_req,res) => res.end(JSON.stringify(['qwen3.5:9b','qwen3.5:4b','team/reader:7b'])));
+    middlewares.use('/models/claude', (_req,res) => res.end(JSON.stringify(claudeModels)));
     middlewares.use('/corrections/stop', (_req,res) => { stops++; res.end('{}'); });
     middlewares.use('/corrections', async (req,res) => {
       let body = '';
@@ -129,8 +132,12 @@ try {
   await browser('wait', '--text', 'Try a sample discussion');
   if (record) await browser('record', 'start', resolve(out, 'design.mp4'), '--cursor');
   await click('Try a sample discussion');
+  assert.match(await browser('get','text','.local-strip select'),/team\/reader:7b/);
+  assert.match(await browser('get','text','.local-strip select'),/Claude Fable 5.2/);
   await scene('01-discussion');
   await click('Checkpoint');
+  assert.match(await browser('get','text','.model-choice select'),/Fable 5.2/);
+  assert.doesNotMatch(await browser('get','text','.model-choice select'),/reader/);
   await browser('select','.model-choice select','claude-sonnet-5-5');
   await click('Send to Claude');
   await browser('wait', '--text', 'Review 3 design changes');
@@ -190,6 +197,19 @@ try {
   await click('Restore v1');
   await click('Restore version');
   assert.match(await browser('get', 'text', '.document'), /30 days/);
+  if (!record && !shots) {
+    const savedModels = claudeModels;
+    claudeModels = ['claude-fable-5-2'];
+    await browser('reload');
+    await browser('wait','--text','Checkpoint');
+    await click('Checkpoint');
+    await browser('wait','--fn','document.querySelector(".model-choice option:checked")?.textContent.includes("Unavailable")');
+    assert.match(await browser('get','text','.model-choice option:checked'),/Sonnet 5.5/);
+    assert.equal((await browser('is','enabled','.model-choice .send')).trim(),'false');
+    claudeModels = savedModels;
+    await browser('reload');
+    await browser('wait','--text','Transcript');
+  }
   await click('Transcript');
   await browser('fill', '.compose textarea', 'Recovery must take less than an hour.');
   await click('Add note');
@@ -532,6 +552,17 @@ try {
     await checkModel('Claude Haiku 5.5',false);
     assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'false');
     assert.equal(checks.length,count+2);
+    const savedModels = claudeModels;
+    claudeModels = [];
+    await browser('reload');
+    await browser('wait','--fn','document.querySelector(".local-strip option:checked")?.textContent.includes("Unavailable")');
+    await checkModel('Unavailable · Claude Haiku 5.5',false);
+    assert.equal((await browser('is','enabled','.refresh-check')).trim(),'false');
+    assert.equal((await browser('is','enabled','.local-switch')).trim(),'false');
+    assert.equal(checks.length,count+2);
+    claudeModels = savedModels;
+    await browser('reload');
+    await browser('wait','--fn','document.querySelector(".local-strip option:checked")?.textContent.trim() === "Claude Haiku 5.5"');
     await browser('select','.local-strip select','qwen3.5:4b');
     await checkModel('Qwen 3.5 4B',true);
     await browser('focus','.refresh-check');

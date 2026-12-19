@@ -138,6 +138,7 @@ flowchart TB
 | `POST /speakers` | Mono Float32 samples, `X-Speaker` UUID and `X-Source` of `mic` or `call` | Introduction result and active IDs. |
 | `POST /speech` | Mono Float32 samples, `X-Source` of `mic` or `call` | Clip-relative turns, optional warning, engine and worker memory. |
 | `POST /system-audio` | Empty body | Continuous binary stream of mono Float32 playback samples at 16 kHz. Closing the request releases the tap. |
+| `POST /models/local` and `POST /models/claude` | Empty body | JSON array of model IDs for the requested provider. |
 | `POST /checkpoint` | JSON with `prompt` and optional `session`, `challenge` and Claude `model` | Newline-delimited JSON with optional deltas, then a completed answer or error. |
 | `POST /corrections` | Numbered text and rules, `X-Session` owner UUID and optional local `X-Model` | Check state and verified proposals when complete. Defaults to the local model. |
 | `POST /corrections/claude` | Same payload and owner, with a required Claude `X-Model` | Same response. Each call starts a fresh CLI request with session persistence disabled. |
@@ -147,17 +148,16 @@ Node allows one active system capture and one checkpoint or question at a time. 
 
 ## Adding a model
 
-The menus and server validation share two static lists in [`src/models.ts`](../src/models.ts). Mobber checks the Claude login before inference. It does not fetch a model catalogue from either CLI.
+The operator window [loads both lists independently](../src/useModels.ts) on startup and when it regains focus. No code changes are needed to add a model reported by either provider.
 
-1. Add an entry to **one** list. The key is the exact runtime identifier saved in sessions. The value is the display name. Keep existing keys stable and use distinct IDs across providers.
+- **Ollama.** Run `ollama pull <tag>` and confirm the tag appears in `ollama list`. [Local discovery](../inference.ts) reads `/api/tags` from a temporary private Ollama process with cloud disabled. It skips cloud tags and remote manifests, then stops the process. Qwen 3.5 9B stays the preferred model. If absent, the operator chooses a model explicitly.
+- **Claude.** Sign in with `claude auth login`. [Claude discovery](../claude.ts) checks the subscription and sends a stream-JSON `initialize` control request with no user prompt. It keeps unique full model IDs from `resolvedModel` or a full `value`. Account details stay out of HTTP responses. **Account default** for Ask Claude and Checkpoint omits `--model` and works independently of discovery.
 
-   | List | Example entry | Where it appears | Compatibility check |
-   | --- | --- | --- | --- |
-   | `localModels` | `'qwen3.5:9b': 'Qwen 3.5 9B'` | Corrections on this Mac | Pull the tag with Ollama. Check that `/api/ps` returns that name, the loaded context is at least 8,192 tokens and structured suggestions work with thinking off. |
-   | `claudeModels` | `'claude-haiku-5-5': 'Haiku 5.5'` | Corrections, Ask Claude and Checkpoint | Use a full ID accepted by `--model`. [Claude corrections](../claude.ts) require that exact key in `modelUsage` and a structured reply. The corrections picker adds the Claude prefix. |
+The [server cache](../discovery.ts) shares concurrent requests and refreshes each list on the first lookup after five minutes. A failed lookup retains the last successful list, or an empty list on first use, and allows another attempt after 30 seconds. A successful empty list clears old entries. The server checks explicit selections against the appropriate provider before inference. Saved preferences survive an unavailable model. Restarting the server clears both caches.
 
-2. Leave `defaultModel` set to a local ID unless deliberately changing the local default. **Account default** for questions and checkpoints omits `--model`. Adding an entry requires no edits to the Vue menus or HTTP routes.
-3. Run `pnpm test`, `pnpm build` and `pnpm test:design`. The [model tests](../test/models.test.ts) check provider routing and the browser rehearsal uses scripted replies. Rebuild and restart with `pnpm start` to try the real model. Use [fictional notes](../README.md#5-enable-transcript-corrections-optional) and check the review queue. For Claude, also try a sample checkpoint and a follow-up question. Update setup examples if the defaults change.
+Discovery checks availability only. Try [fictional notes](../README.md#5-enable-transcript-corrections-optional) before relying on a new model. Local corrections need structured output with thinking off and at least 8,192 tokens of loaded context. Claude corrections need structured output and the selected ID in `modelUsage`. If a CLI update changes the initialization response, check the [adapter tests](../test/models.test.ts) and the [browser rehearsal](../test/design.check.ts).
+
+[Example of the expanded Corrections menu on a Mac with both providers](model-picker.png)
 
 ## Make a change safely
 

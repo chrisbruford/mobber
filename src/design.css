@@ -11,8 +11,27 @@
   display: flex; flex-direction: column; gap: 16px; margin: -4px; padding: 4px;
 }
 .task .metadata, .task .model-choice { flex: none }
-.model-choice select { align-self: stretch }
+.model-choice select { align-self: stretch; max-width: 52% }
 .model-choice .send { flex: 1; padding-inline: 6px }
+@supports (appearance: base-select) {
+  :is(.model-choice, .correction-model) select {
+    appearance: base-select; align-items: center; cursor: pointer; white-space: nowrap;
+  }
+  :is(.model-choice, .correction-model) select::picker(select) {
+    appearance: base-select; min-width: 220px; max-width: min(370px, 92vw); margin-block: 5px;
+    padding: 5px; background: white; border: 1px solid var(--line); border-radius: 12px;
+    color-scheme: light; color: var(--ink); font-size: 14px; box-shadow: 0 8px 28px #20243c30;
+  }
+  .correction-model select::picker(select) { position-area: bottom span-left; justify-self: end }
+  .correction-model optgroup { padding-block: 5px 1px; color: var(--muted); font-size: 12px }
+  .correction-model option { color: var(--ink); font-size: 14px }
+  .correction-model optgroup + optgroup { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px }
+  :is(.model-choice, .correction-model) option {
+    padding: 6px 8px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; white-space: normal;
+  }
+  :is(.model-choice, .correction-model) option:checked { background: var(--pale); color: var(--purple); font-weight: 600 }
+  :is(.model-choice, .correction-model) option:hover:enabled { background: #edf0fa }
+}
 .task-content > * { flex: none }
 .desk .task .follow-up textarea { height: 9em }
 .metadata strong { color: var(--ink) }

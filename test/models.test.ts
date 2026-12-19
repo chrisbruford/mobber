@@ -1,29 +1,76 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeArgs, correctionArgs } from '../claude.ts';
-import { requestBody } from '../inference.ts';
-import { claudeModels, correctionModel, defaultModel, isClaudeModel, localModels } from '../src/models.ts';
+import { claudeArgs, claudeIds, correctionArgs } from '../claude.ts';
+import { localIds, requestBody } from '../inference.ts';
+import { cachedModels, correctionModel } from '../discovery.ts';
+import { isClaudeModel, modelName } from '../src/models.ts';
 
-test('each model is accepted only on its own route and the default stays local', () => {
-  assert.ok(Object.hasOwn(localModels,defaultModel));
-  for (const id of Object.keys(localModels)) {
-    assert.equal(correctionModel(false,id),id);
-    assert.equal(correctionModel(true,id),undefined);
+const local = ['qwen3.5:9b','team/reader:7b','claude-local:latest'];
+const remote = ['claude-haiku-5-5','claude-fable-5-2'];
+
+test('Claude initialization exposes only unique, resolved model IDs for our request', () => {
+  const response = {type:'control_response',response:{subtype:'success',request_id:'models',response:{
+    account:{email:'private@example.invalid'},models:[
+      {value:'default',resolvedModel:'claude-haiku-5-5'},
+      {value:'haiku',resolvedModel:'claude-haiku-5-5'},
+      {value:'claude-fable-5-2'},{value:'opus'},null,{resolvedModel:'--tools'},
+      {resolvedModel:'claude-bad id'},{resolvedModel:'claude-local:latest'},
+    ],
+  }}};
+  assert.equal(claudeIds({type:'system'}),undefined);
+  assert.deepEqual(claudeIds(response),remote);
+  response.response.request_id = 'other';
+  assert.equal(claudeIds(response),undefined);
+  assert.equal(modelName(remote[1]!), 'Fable 5.2');
+});
+
+test('Ollama accepts new installed tags but excludes cloud aliases and remote manifests', () => {
+  const models = [...local.map(name => ({name})),{name:'x:cloud'},{name:'x:4b-cloud'},
+    {name:'private:latest',remote_model:'x'},{name:'renamed:latest',remote_host:'example'},
+    {name:'claude-haiku-5-5'},null,{name:'--tools:latest'},{name:'bad id:latest'}];
+  assert.deepEqual(localIds({models}),local);
+  assert.deepEqual(localIds({models:[]}),[]);
+  assert.throws(() => localIds({}));
+  assert.equal(modelName(local[1]!), 'team/reader:7b');
+  assert.equal(modelName('qwen3.5:9b'),'Qwen 3.5 9B');
+});
+
+test('only discovered IDs on the requested provider can run, including for old local clients', () => {
+  assert.equal(correctionModel(local,false,undefined),'qwen3.5:9b');
+  assert.equal(correctionModel([],false,undefined),undefined);
+  assert.equal(correctionModel(remote,true,undefined),undefined);
+  for (const id of local) {
+    assert.equal(correctionModel(local,false,id),id);
+    assert.equal(correctionModel(remote,true,id),undefined);
+    assert.equal(isClaudeModel(id),false);
   }
-  for (const id of Object.keys(claudeModels)) {
-    assert.equal(correctionModel(true,id),id);
-    assert.equal(correctionModel(false,id),undefined);
+  for (const id of remote) {
+    assert.equal(correctionModel(remote,true,id),id);
+    assert.equal(correctionModel(local,false,id),undefined);
+    assert.equal(isClaudeModel(id),true);
+  }
+  for (const bad of ['__proto__','toString','--tools','untrusted:cloud','claude-unknown',null,['claude-haiku-5-5']]) {
+    assert.equal(correctionModel(local,false,bad),undefined);
+    assert.equal(correctionModel(remote,true,bad),undefined);
   }
 });
 
-test('old local clients use 9B, remote checks need a separate route and a known Claude model', () => {
-  assert.equal(correctionModel(false,undefined),'qwen3.5:9b');
-  assert.equal(correctionModel(true,undefined),undefined);
-  for (const bad of ['__proto__','toString','--tools','untrusted:cloud',null,['claude-haiku-5-5']]) {
-    assert.equal(correctionModel(false,bad),undefined);
-    assert.equal(correctionModel(true,bad),undefined);
-    assert.equal(isClaudeModel(bad),false);
-  }
+test('concurrent lookups share a scan, failed refresh retains the last scan and empty success replaces it', async t => {
+  t.mock.timers.enable({apis:['Date'],now:1000});
+  let scans = 0;
+  const read = cachedModels(async () => {
+    if (++scans === 2) throw Error('offline');
+    return scans === 1 ? local : [];
+  });
+  assert.deepEqual(await Promise.all([read(),read()]),[local,local]);
+  assert.deepEqual(await read(),local);
+  assert.equal(scans,1);
+  t.mock.timers.tick(300000);
+  assert.deepEqual(await read(),local);
+  assert.equal(scans,2);
+  t.mock.timers.tick(300000);
+  assert.deepEqual(await read(),[]);
+  assert.deepEqual(await cachedModels(async () => { throw Error('offline'); })(),[]);
 });
 
 test('remote checks use a fresh tool-free call, separate from the resumed checkpoint', () => {

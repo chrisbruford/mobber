@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
 import { defaultModel, isClaudeModel, type CorrectionModel } from './models';
+import { models } from './useModels';
 import { applyCorrection, editTurn, type Session } from './session';
 import { canOffer, finishCheck, learn, nextCheck, scheduleLookback, type Candidate, type Rule } from './corrections';
 
@@ -34,6 +35,7 @@ export function useCorrections(session: Session, pending: Ref<number>) {
     },
   });
   const remote = computed(() => isClaudeModel(model.value));
+  const available = computed(() => models[remote.value ? 'claude' : 'local']?.includes(model.value));
   const enabled = computed({
     get:() => remote.value ? recurringClaude.value : !!session.corrections?.enabled,
     set:(value:boolean) => {
@@ -133,7 +135,7 @@ export function useCorrections(session: Session, pending: Ref<number>) {
   }
 
   async function check(force = false) {
-    if ((!enabled.value && !force) || checking.value) return;
+    if (!available.value || (!enabled.value && !force) || checking.value) return;
     if (pending.value) {
       waitingForSpeech = true;
       return;
@@ -204,6 +206,6 @@ export function useCorrections(session: Session, pending: Ref<number>) {
     leave();
   });
 
-  return {enabled,model,remote,queue,status,checking,duration,check,stop,decide,message,undo,
+  return {enabled,model,remote,available,queue,status,checking,duration,check,stop,decide,message,undo,
     books,scope,entries,changeScope,changeRule,storageError};
 }
