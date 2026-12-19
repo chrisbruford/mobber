@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { AudioLines, Check, ChevronRight, CircleCheck, ClipboardList, CodeXml, FilePenLine, FileText, History, ListFilter, MessageSquare, MonitorUp, Plus, ScanSearch, Send, Square, X } from '@lucide/vue';
+import { claudeModels } from './models';
 import { actions, finishReview, prepare, type Action, type Context, type Review, type Session, type Slide } from './session';
 import Design from './Design.vue';
 import Transcript from './Transcript.vue';
@@ -25,6 +26,11 @@ const question = ref<HTMLTextAreaElement>();
 const proposed = ref<Review>();
 const changeCount = computed(() => props.session.reviews.reduce((sum, r) => sum + (r.suggestions?.length ?? 0), 0));
 const action = ref<Action>('Checkpoint');
+const modelKey = computed(() => action.value === 'Checkpoint' ? 'checkpointModel' : 'askModel');
+const selectedModel = computed({
+  get:() => props.session[modelKey.value],
+  set:value => { props.session[modelKey.value] = value; },
+});
 const drafts = ref({ checkpoint: '', question: '', followUp: '' });
 const parentReview = ref<Review>();
 const draft = computed(() => parentReview.value ? 'followUp' : action.value === 'Checkpoint' ? 'checkpoint' : 'question');
@@ -103,7 +109,7 @@ async function run() {
   try {
     const response = await fetch('/checkpoint', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Mobber': '1' },
-      body: JSON.stringify({ prompt, session, challenge: action.value === 'Challenge' }), signal: controller.signal,
+      body: JSON.stringify({ prompt, session, challenge: action.value === 'Challenge', model:selectedModel.value }), signal: controller.signal,
     });
     if (!response.ok) throw Error((await response.json()).error);
     let tail = '';
@@ -198,7 +204,13 @@ function showDesign() {
           <button v-if="session.claude" type="button" class="text" @click="advanced?.showModal()">Advanced context</button>
         </div>
       </div>
-      <button class="primary send" :disabled="!focus.trim() && (action === 'Ask Claude' || (!session.turns.length && !session.topic && !session.decisions.length && !request.items.length))"><Send />Send to Claude</button>
+      <div class="row model-choice">
+        <select class="source" aria-label="Claude model" title="Claude model" v-model="selectedModel">
+          <option :value="undefined">Account default</option>
+          <option v-for="(label,id) in claudeModels" :key="id" :value="id">{{ label }}</option>
+        </select>
+        <button class="primary send" :disabled="!focus.trim() && (action === 'Ask Claude' || (!session.turns.length && !session.topic && !session.decisions.length && !request.items.length))"><Send />Send to Claude</button>
+      </div>
     </form>
     <Design ref="design" v-else-if="mode === 'design'" :session @review="proposed = $event"
       @project="project('Working design', $event)" @decide="dialog?.showModal()" @download="emit('download')" />

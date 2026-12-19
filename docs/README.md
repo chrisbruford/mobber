@@ -1,6 +1,6 @@
 # How Mobber works
 
-Mobber runs on one operator’s laptop. **The browser owns the meeting.** Node serves the UI and connects it to native processes. A Swift worker converts audio into attributed text. Claude sees selected text when the operator sends a request. The projector shows what the operator chooses to share.
+Mobber runs on one operator’s laptop. **The browser owns the meeting.** Node serves the UI and connects it to native processes. A Swift worker converts audio into attributed text. Corrections can run locally through Ollama. Claude sees selected text when the operator sends a request or enables recurring Claude corrections. The projector shows what the operator chooses to share.
 
 [Setup and operation](../README.md) · [Product vision](../VISION.md) · [Audio and speakers](audio.md) · [Claude and the design](checkpoints.md) · [Interactive C4 explorer](mobber-c4.html)
 
@@ -46,11 +46,13 @@ flowchart TB
         room["Projector window<br/>Vue at /#room"]
         node["Loopback server<br/>Node.js"]
         speech["MobberSpeech<br/>Swift and Core ML"]
+        ollama["Optional local corrections<br/>Ollama"]
         tap["MobberSystemAudio<br/>Swift and Core Audio"]
         ui -->|Writes JSON| db
         db -->|Room updates| room
         ui <-->|HTTP| node
         node <-->|Clips and turns| speech
+        node <-->|Text and suggestions| ollama
         tap -->|Playback samples| node
     end
     cli["Claude Code<br/>External CLI on the Mac"]
@@ -101,6 +103,7 @@ flowchart TB
 | Session lifetime | [App.vue](../src/App.vue), [session.ts](../src/session.ts) | The first session is active. Switching remounts the desk with a new session ID. |
 | Transcript | [Transcript.vue](../src/Transcript.vue), [audio.ts](../src/audio.ts), [streams.ts](../src/streams.ts) | Capture continues while the operator changes tabs within the desk. Display paragraphs retain the original turns. |
 | Local inference | [speech.ts](../speech.ts), [Swift worker](../speech/Sources/MobberSpeech/main.swift) | A long-lived worker keeps model weights and voice state between clips. |
+| Transcript corrections | [LocalCorrections.vue](../src/LocalCorrections.vue), [useCorrections.ts](../src/useCorrections.ts), [inference.ts](../inference.ts), [corrections.ts](../src/corrections.ts) | The operator picks a model and reviews verified suggestions. Correction requests leave the checkpoint conversation and sent markers alone. |
 | Requests and reviews | [Desk.vue](../src/Desk.vue), [claude.ts](../claude.ts), [DesignReview.vue](../src/DesignReview.vue), [ChallengeList.vue](../src/ChallengeList.vue) | The desk owns request state. The session stores completed answers, pending proposals and review outcomes. |
 | Working design | [Design.vue](../src/Design.vue), [design.ts](../src/design.ts) | Replay revisions by item ID. Save a manual edit, apply a batch or restore an earlier version. |
 | Room display | [board.ts](../src/board.ts), [Board.vue](../src/Board.vue), [Projector.vue](../src/Projector.vue) | Both views render the same selected board. Only the operator gets editing controls. |
@@ -135,9 +138,26 @@ flowchart TB
 | `POST /speakers` | Mono Float32 samples, `X-Speaker` UUID and `X-Source` of `mic` or `call` | Introduction result and active IDs. |
 | `POST /speech` | Mono Float32 samples, `X-Source` of `mic` or `call` | Clip-relative turns, optional warning, engine and worker memory. |
 | `POST /system-audio` | Empty body | Continuous binary stream of mono Float32 playback samples at 16 kHz. Closing the request releases the tap. |
-| `POST /checkpoint` | JSON with `prompt`, optional `session` and `challenge` flag | Newline-delimited JSON with optional deltas, then a completed answer or error. |
+| `POST /checkpoint` | JSON with `prompt` and optional `session`, `challenge` and Claude `model` | Newline-delimited JSON with optional deltas, then a completed answer or error. |
+| `POST /corrections` | Numbered text and rules, `X-Session` owner UUID and optional local `X-Model` | Check state and verified proposals when complete. Defaults to the local model. |
+| `POST /corrections/claude` | Same payload and owner, with a required Claude `X-Model` | Same response. Each call starts a fresh CLI request with session persistence disabled. |
+| `POST /corrections/stop` | `X-Session` owner UUID | Cancels that owner’s check and releases its local runner. |
 
-Node allows one active system capture and one Claude request at a time. A second request of the same kind gets HTTP 409. The [speech bridge](../speech.ts) serialises access by rejecting a simultaneous clip. Capture and a Claude request can run together. Keep the server on loopback. These checks assume a local operator.
+Node allows one active system capture and one checkpoint or question at a time. A second request of the same kind gets HTTP 409. Corrections run independently and report `busy` during another correction call. The [speech bridge](../speech.ts) serialises access by rejecting a simultaneous clip. Capture and a Claude request can run together. Keep the server on loopback. These checks assume a local operator.
+
+## Adding a model
+
+The menus and server validation share two static lists in [`src/models.ts`](../src/models.ts). Mobber checks the Claude login before inference. It does not fetch a model catalogue from either CLI.
+
+1. Add an entry to **one** list. The key is the exact runtime identifier saved in sessions. The value is the display name. Keep existing keys stable and use distinct IDs across providers.
+
+   | List | Example entry | Where it appears | Compatibility check |
+   | --- | --- | --- | --- |
+   | `localModels` | `'qwen3.5:9b': 'Qwen 3.5 9B'` | Corrections on this Mac | Pull the tag with Ollama. Check that `/api/ps` returns that name, the loaded context is at least 8,192 tokens and structured suggestions work with thinking off. |
+   | `claudeModels` | `'claude-haiku-5-5': 'Haiku 5.5'` | Corrections, Ask Claude and Checkpoint | Use a full ID accepted by `--model`. [Claude corrections](../claude.ts) require that exact key in `modelUsage` and a structured reply. The corrections picker adds the Claude prefix. |
+
+2. Leave `defaultModel` set to a local ID unless deliberately changing the local default. **Account default** for questions and checkpoints omits `--model`. Adding an entry requires no edits to the Vue menus or HTTP routes.
+3. Run `pnpm test`, `pnpm build` and `pnpm test:design`. The [model tests](../test/models.test.ts) check provider routing and the browser rehearsal uses scripted replies. Rebuild and restart with `pnpm start` to try the real model. Use [fictional notes](../README.md#5-enable-transcript-corrections-optional) and check the review queue. For Claude, also try a sample checkpoint and a follow-up question. Update setup examples if the defaults change.
 
 ## Make a change safely
 
@@ -149,4 +169,4 @@ Node allows one active system capture and one Claude request at a time. A second
 
 **During a live session**, a different port alone still leaves two processes reading the same `dist/` if they share a working directory. Use `pnpm test:design` for the isolated browser check. For a type-checked build use `pnpm build --outDir .mobber/check-build`. Keep real sessions, voice data and Claude IDs out of fixtures.
 
-[Conversation branching](../conversation-branching.md) and [local LLM assistance](../local-llm.md) are proposals. The current implementation keeps one active Claude conversation per session and runs speech inference locally.
+[Conversation branching](../conversation-branching.md) and [local design drafting](../local-llm.md) are proposals. The current implementation keeps one active Claude conversation per session for questions and checkpoints and runs speech inference locally.

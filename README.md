@@ -89,26 +89,42 @@ pnpm start
 
 In a new session, select **Try a sample discussion → Checkpoint → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply and any proposed design changes appear in the operator window. Mobber uses the signed-in subscription and requires no API key. Use a recent Claude Code release with structured output support. We tested with 2.1.350.
 
-### 5. Enable local transcript corrections (optional)
+**Checkpoint** and **Ask Claude** each have a **Claude model** menu. Both start on **Account default**, which lets Claude Code choose as before. Pick Haiku, Sonnet or Opus to override either one for this session. The Ask setting also covers the shortcuts and follow-up questions. Changing models keeps the current conversation. Use **Advanced context** for a fresh start.
 
-**Local corrections** starts off in every new session. Leave it off to use Mobber without Ollama. The switch below the recording controls remembers your choice for that session in this browser. It works independently of recording, Claude and the projector.
+Mobber ships a fixed list of models. The menus do not check which models your subscription includes or which Ollama models you have installed. See [Adding a model](docs/README.md#adding-a-model) to extend the list.
 
-Install [Ollama](https://ollama.com/download) and make sure the `ollama` command is on the path in the terminal running Mobber. With Ollama running, download the model once.
+### 5. Enable transcript corrections (optional)
+
+The **Corrections** bar sits beneath the recording controls. Pick a model on the right. A shield with a tick means the model runs on this Mac. The browser remembers your selection for this session. Switching models stops current work and turns off scheduled checks. There is no automatic switch between local and remote.
+
+- The switch on the left turns automatic checks on or off. They start off in a new session and run about once a minute when enabled.
+- The refresh icon runs a check now, even with automatic checks off. Click the spinner to cancel the current check.
+- Select **Corrections** or its count to review suggestions and edit the dictionary.
+
+**On this Mac.** The default is Qwen 3.5 9B. Install [Ollama](https://ollama.com/download) and make sure the `ollama` command is on the path in the terminal running Mobber. With Ollama running, download the model once.
 
 ```sh
 ollama pull qwen3.5:9b
 ```
 
-Mobber starts its own loopback Ollama process with cloud disabled on the first check. It never installs a model. Speech and Qwen share memory on this Mac. Checks wait for transcription and pause under macOS memory pressure. Leave the switch off if the Mac struggles.
+You can also choose `qwen3.5:4b`, `qwen4:35b-a3b` or `qwen4:35b-a3b-nvfp4`. Pull the chosen model first. Mobber starts a private loopback Ollama process with cloud disabled and never downloads models. Speech and Qwen share memory. Local checks wait for transcription and pause under macOS memory pressure.
 
-1. Turn on **Local corrections**. Open the status or review count beside it. **Check now** also works with paused speech and typed notes. To rehearse, add “Put failed deliveries on the retry cue.” and “How long do deliveries stay in the retry queue?” as two separate notes. If the model is unavailable, fix the setup and choose **Retry**.
-2. About once a minute, Qwen reads up to three minutes of recent numbered speech, along with dictionary terms and previous corrections. Mobber checks the quoted words and your rules. The review shows where the replacement appeared, whether it came from your dictionary or whether Qwen inferred it from context.
+The switch setting persists for local models in this session. To rehearse, add “Put failed deliveries on the retry cue.” and “How long do deliveries stay in the retry queue?” as separate notes, then select refresh. If the model is unavailable, fix the setup and select refresh again.
+
+**Remote through Claude.** Use the subscription login from step 4. Choose a Claude model, for example Haiku 5.5. Selecting it sends nothing. Refresh checks recent speech once. Turning on the switch authorises recurring checks, including batches of earlier lines. They can continue while recording is paused. Switch them off, change dictionary or model, switch sessions or reload to stop them. Text already sent cannot be recalled.
+
+Claude checks send numbered transcript excerpts, selected dictionary terms and feedback rules to Anthropic. Verification may send shorter excerpts and a proposed edit in further requests. Each call counts towards subscription usage. Audio stays on the Mac. These checks use a fresh conversation each time and leave checkpoint history and line tracking alone.
+
+**Reviewing suggestions**
+
+1. A recent check reads up to three minutes of numbered text. Each check includes up to 48 lines and 16 rules within a byte budget. Lines over 1,200 characters are skipped.
+2. Mobber checks the quoted words and your rules. The review shows where the replacement appeared, whether it came from your dictionary or whether the model inferred it from context.
 3. Review each proposed edit against the cited wording. If the same words appear several times in a clip, tick each occurrence you want to change. None are preselected. Use the pencil to adjust the replacement first. **Accept** saves the edit. **Dismiss** skips that change on this line. **Never suggest this pair** blocks the substitution. **Protect** preserves a term. **Undo** reverses the last review while it is still available. The regular transcript editor shows the original wording.
 4. Expand **Dictionary** to add, edit or remove rules. Accepting a suggestion records a preference. Editing text in the transcript leaves the dictionary unchanged. Rules stay in this session by default. To reuse them, explicitly choose **Personal** or **New project** and select the same dictionary in another session on this browser. New rules then go into that dictionary. Session rules continue to apply. Switching dictionaries clears pending suggestions and earlier-line checks. Only short terms and counts are shared.
 5. While enabled, a newly accepted spelling or protected term can trigger a review of earlier lines. For a name the dictionary already knows, a newly accepted correction triggers a search for that specific substitution. Mobber works backwards through one small batch per check, giving recent speech priority. It can continue while recording is paused. Every proposed change still needs your approval.
-6. Switching off cancels work and stops Mobber's private model process. You can still review queued suggestions and edit the transcript. Only accepted wording goes into exports and future submitted checkpoints. Original wording, local suggestions and dictionaries stay private to the operator.
+6. Switching off cancels work and releases the local model if running. You can still review queued suggestions and edit the transcript. Only accepted wording goes into exports and future submitted checkpoints. The projector never shows the review queue or dictionary.
 
-This is an experiment in English technical vocabulary. Qwen can miss mistakes or confuse distinct products. Each request contains up to 48 lines and 16 rules within a byte budget. Individual lines over 1,200 characters are skipped. Check the wording before accepting, especially names, quantities and commitments. See the [implementation and verification notes](local-corrections-plan.md).
+This is an experiment in English technical vocabulary. Both models can miss mistakes or confuse distinct products. Check the wording before accepting, especially names, quantities and commitments. See the [implementation and verification notes](local-corrections-plan.md).
 
 ## Troubleshooting
 
@@ -159,7 +175,7 @@ The left side of the laptop shows the board. Use the pencil beside **Discussing 
 3. Get agreement to record and check your team's policy on sharing design text. While paused, select **Introduce speakers**. Enter a distinct name, select **Record introduction** and have that person speak alone from their seat for about ten seconds. Wait for the tick, then repeat for each participant. Pick **Done**. The introductions are optional.
 4. Start recording. Watch the level meter. Entries arrive in batches of about 10–18 seconds plus processing time. **Pause** releases the selected inputs and processes the last clips locally. Wait for pending clips before a checkpoint. You can also type or paste notes below the transcript.
 5. At a natural pause, select **Checkpoint** to recap changes and surface the next question. Or choose **Ask Claude** to explore a question in your own words, with shortcuts for **Summarise**, **Challenge**, **Prototype** and **Draft ADR**. You can use either independently. A prototype is a code example for review. Mobber cannot run it.
-6. Use **Preview text** to inspect the request. Only **Send to Claude** sends the context to Anthropic. Review proposed edits before applying them. **Record decision → Approve decision** adds what the team agreed to the decision log.
+6. Use **Preview text** to inspect the request. **Send to Claude** submits this request to Anthropic. Remote corrections have their own controls. Review proposed edits before applying them. **Record decision → Approve decision** adds what the team agreed to the decision log.
 
 ## Living design document
 
@@ -210,7 +226,7 @@ Nemotron tracks up to eight voices across clips, including after **Pause** and *
 - The server listens on loopback. Microphone and system audio samples go to a local Swift process. Mobber does not save raw recordings. Speaker history and voice references stay in process memory until another session supplies audio or the process exits. After that, repeat introductions. Names and existing transcripts remain in browser storage.
 - Attribution is an estimate. A close match between two names can appear as **Unknown**. Short turns, similar voices, overlapping speech and changes of microphone position can still cause mistakes.
 - This POC uses English speech and the browser's default microphone. Rehearse with two people in the actual room. Check names and technical terms. Speech can be missed at clip boundaries. Unsaved audio is lost if the tab closes or processing fails.
-- Sessions, design versions, pending reviews and Claude session IDs use this browser's local storage. Space is limited. Export before clearing site data or if you see a save warning. Claude Code stores its own conversation history. Checkpoints and questions send text to Anthropic and count against the signed-in account's usage. Claude runs only on request.
+- Sessions, design versions, pending reviews and Claude session IDs use this browser's local storage. Space is limited. Export before clearing site data or if you see a save warning. Claude Code stores checkpoint and question history. Checkpoints, questions and opt-in Claude corrections send text to Anthropic and count against the signed-in account’s usage. Remote corrections run once per request or on the schedule you enable for the current session.
 - Vue 3 and TypeScript render the operator and projector views. The local Node server runs the speech worker and the installed Claude CLI with tools disabled. [Conversation branching](conversation-branching.md) is future work.
 
 ## Checks

@@ -24,13 +24,14 @@ async function scene(name: string) {
 }
 
 const checks: string[] = [];
+const correctionRequests: {path?:string; model:unknown}[] = [];
 let stops = 0;
 let localState = 'ready';
-const lateCheck = Promise.withResolvers<void>();
+let lateCheck = Promise.withResolvers<void>();
 let captures = 0;
 const finishClip = Promise.withResolvers<void>();
 const clips: string[] = [];
-const prompts: { prompt: string; session?: string; challenge?: boolean }[] = [];
+const prompts: { prompt: string; model?:string; session?: string; challenge?: boolean }[] = [];
 const id = crypto.randomUUID();
 const first = {
   text: 'Consumers miss updates during outages. The team is exploring event replay. Duplicate notifications remain a risk.',
@@ -68,6 +69,7 @@ const server = await preview({
       let body = '';
       for await (const chunk of req) body += chunk;
       checks.push(body);
+      correctionRequests.push({path:req.url,model:req.headers['x-model']});
       if (localState === 'wait') await lateCheck.promise;
       const length = JSON.parse(body).lines.length;
       const proposal = length === 4 ? {line:4,from:'cash',to:'cache',source:null} :
@@ -129,8 +131,10 @@ try {
   await click('Try a sample discussion');
   await scene('01-discussion');
   await click('Checkpoint');
+  await browser('select','.model-choice select','claude-sonnet-5-5');
   await click('Send to Claude');
   await browser('wait', '--text', 'Review 3 design changes');
+  assert.equal(prompts[0]?.model,'claude-sonnet-5-5');
   assert.match(prompts[0]!.prompt, /what changed since the last checkpoint/);
   if (record) await pause(1600);
   await click('Review 3 design changes');
@@ -157,7 +161,12 @@ try {
   await browser('fill', '.compose textarea', 'Only keep seven days of events. Use snapshots for longer outages.');
   if (record) await pause(1400);
   await click('Add note');
+  if (!record && !shots) await browser('set','viewport','1024','768');
   await click('Ask Claude');
+  assert.equal((await browser('eval','document.querySelector(".task-content").scrollHeight <= document.querySelector(".task-content").clientHeight')).trim(),'true');
+  if (!record && !shots) await browser('set','viewport','1360','860');
+  assert.equal((await browser('get','text','.model-choice option:checked')).trim(),'Account default');
+  await browser('select','.model-choice select','claude-haiku-5-5');
   await click('Challenge');
   if (record) await pause(1000);
   await click('Send to Claude');
@@ -165,6 +174,7 @@ try {
   assert.equal(prompts.length, 2);
   assert.equal((await browser('get', 'text', '.challenge .markdown')).trim(), second.text);
   assert.equal(prompts[1]?.session, id);
+  assert.equal(prompts[1]?.model,'claude-haiku-5-5');
   assert.match(prompts[1]!.prompt, /Recover missed account updates/);
   assert.match(prompts[1]!.prompt, /#4 .*Only keep seven/);
   assert.doesNotMatch(prompts[1]!.prompt, /#1 |duplicate notifications/);
@@ -190,6 +200,7 @@ try {
   await browser('wait', '--text', 'Review 2 design changes');
   assert.match(prompts[2]!.prompt, /#5 .*Recovery must/);
   assert.deepEqual(prompts[3], prompts[2]);
+  assert.equal(prompts[3]?.model,'claude-sonnet-5-5');
   await click('Review 2 design changes');
   await click('Discard all');
   await browser('click', 'dialog[open] .danger');
@@ -236,6 +247,7 @@ try {
   assert.equal((await browser('get', 'value', '.task textarea')).trim(), 'What about an outbox?');
   await click('Send to Claude');
   await browser('wait', '--text', 'Show on projector');
+  assert.equal(prompts[4]?.model,undefined);
   assert.match(prompts[4]!.prompt, /Where should the outbox live/);
   assert.match(prompts[4]!.prompt, /What about an outbox/);
   assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.room")'), /lost updates|What about an outbox/);
@@ -353,6 +365,19 @@ try {
     const promptsBeforeCorrections = prompts.length;
     assert.equal(checks.length,0);
     await browser('set','viewport','1024','768');
+    async function checkModel(name: string, local: boolean) {
+      assert.equal((await browser('get','text','.local-strip select option:checked')).trim(),name);
+      assert.equal((await browser('get','count','.correction-model .lucide-shield-check')).trim(),local ? '1' : '0');
+    }
+    async function refreshFromReview() {
+      await browser('press','Escape');
+      await click('Check now');
+      await click('Review local corrections');
+    }
+    assert.equal((await browser('is','visible','.audio-info .lucide-shield-check')).trim(),'true');
+    await checkModel('Qwen 3.5 9B',true);
+    assert.equal((await browser('is','enabled','.local-strip .refresh-check')).trim(),'false');
+    assert.equal((await browser('get','count','.local-panel .refresh-check, .local-panel input[type=checkbox], .local-panel [aria-label="Correction model"]')).trim(),'0');
     for (const line of ['Use the retry cue.', 'The retry queue is busy.']) {
       await browser('fill','.compose textarea',line);
       await click('Add note');
@@ -361,10 +386,12 @@ try {
     await browser('focus','.local-switch');
     await browser('press','Space');
     assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'true');
-    await click('Review local corrections');
     await click('Check now');
+    await click('Review local corrections');
     await browser('wait','--text','Also heard on #2');
+    assert.equal((await browser('get','text','.open-checks b')).trim(),'1');
     assert.equal(checks.length,1);
+    assert.deepEqual(correctionRequests[0],{path:'/',model:'qwen3.5:9b'});
     assert.deepEqual(JSON.parse(checks[0]!),{
       lines:[{id:1,text:'Use the retry cue.'},{id:2,text:'The retry queue is busy.'}], checked:0, rules:[],
     });
@@ -374,7 +401,7 @@ try {
     await click('Undo');
     assert.match(await browser('get','text','.feed'),/Use the retry cue/);
     await click('Never suggest this pair');
-    await click('Check now');
+    await refreshFromReview();
     await browser('wait','--text','No corrections suggested.');
     assert.equal(checks.length,2);
     assert.deepEqual(JSON.parse(checks[1]!).rules,[{kind:'never',from:'cue',to:'queue'}]);
@@ -386,16 +413,16 @@ try {
     await browser('click','.dictionary summary');
     await click('Remove rule for cue');
     localState = 'pressure';
-    await click('Check now');
+    await refreshFromReview();
     await browser('wait','--text','Paused for memory pressure');
     localState = 'unavailable';
-    await click('Check now');
+    await refreshFromReview();
     await browser('wait','--text','Local check unavailable');
     localState = 'ready';
-    await click('Retry');
+    await refreshFromReview();
     await browser('wait','--text','Also heard on #2');
     await click('Dismiss');
-    await click('Check now');
+    await refreshFromReview();
     await browser('wait','--text','No corrections suggested.');
     assert.equal(checks.length,6);
     await browser('select','.dictionary > label select','+');
@@ -403,7 +430,7 @@ try {
     await click('Use project');
     await browser('fill','.rule input','Raven');
     await click('Add rule');
-    await click('Check now');
+    await refreshFromReview();
     await browser('wait','--text','No corrections suggested.');
     assert.equal(JSON.parse(checks.at(-1)!).focus,'Raven');
     assert.deepEqual(JSON.parse(checks.at(-1)!).rules,[{kind:'protect',from:'Raven',to:''}]);
@@ -428,25 +455,23 @@ try {
     }
     localState = 'wait';
     await browser('click','.local-switch');
-    await click('Review local corrections');
     await click('Check now');
-    await browser('wait','--text','Checking…');
-    await browser('press','Escape');
+    await browser('wait','.refresh-check[aria-label="Cancel check"]');
     await browser('click','.local-switch');
     lateCheck.resolve();
-    await browser('wait','--text','Off');
-    assert.doesNotMatch(await browser('get','text','.local-strip'),/to review/);
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'false');
+    assert.equal((await browser('get','count','.open-checks b')).trim(),'0');
     localState = 'ready';
     await browser('click','.local-switch');
-    await click('Review local corrections');
     await click('Check now');
+    await click('Review local corrections');
     await browser('wait','--text','Also heard on #2');
     await click('Accept');
     await browser('press','Escape');
     await browser('fill','.compose textarea','Wait for my cue, then drain the cue.');
     await click('Add note');
-    await click('Review local corrections');
     await click('Check now');
+    await click('Review local corrections');
     await browser('wait','--text','Based on your local dictionary.');
     assert.equal((await browser('get','count','.excerpt input')).trim(),'2');
     assert.equal((await browser('is','enabled','.suggestion .primary')).trim(),'false');
@@ -464,16 +489,78 @@ try {
     await browser('fill','dialog[aria-label="Edit transcript"] textarea','Flush the cash on production.');
     await click('Save changes');
     assert.doesNotMatch(await browser('eval','localStorage.getItem("mobber.dictionaries.v1")'),/staging|production/);
-    await click('Review local corrections');
     await click('Check now');
+    await click('Review local corrections');
     await browser('wait','--text','Inferred from context');
     assert.doesNotMatch(await browser('get','text','.evidence'),/Also heard|dictionary/);
     await click('Accept');
     assert.match(await browser('get','text','.feed'),/Flush the cache on production\./);
+    // Merely choosing a remote model must never opt a local session into remote sends.
     await browser('press','Escape');
+    const count = checks.length;
+    await browser('select','.local-strip select','claude-haiku-5-5');
+    await checkModel('Claude Haiku 5.5',false);
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'false');
+    assert.match(await browser('get','text','.capture'),/Anthropic/);
+    assert.equal(checks.length,count);
+    await click('Ask Claude now');
+    await click('Review Claude corrections');
+    await browser('wait','--text','No corrections suggested.');
+    await browser('press','Escape');
+    assert.equal(checks.length,count+1);
+    assert.deepEqual(correctionRequests.at(-1),{path:'/claude',model:'claude-haiku-5-5'});
+    assert.equal(JSON.parse(checks.at(-1)!).focus,undefined);
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'false');
+    // Run one scheduled check without waiting a minute. Reload restores the browser clock.
+    await browser('eval', `const schedule = window.setInterval.bind(window);
+      window.setInterval = (fn,ms,...args) => {
+        if (ms === 60000) window.minute = fn;
+        return schedule(fn,ms,...args);
+      };`);
+    await browser('focus','.local-switch');
+    await browser('press','Space');
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'true');
+    await browser('eval','window.minute()');
+    await click('Review Claude corrections');
+    await browser('wait','--text','No corrections suggested.');
+    assert.equal(checks.length,count+2);
+    assert.equal(JSON.parse(checks.at(-1)!).focus,'cache');
+    assert.deepEqual(correctionRequests.at(-1),{path:'/claude',model:'claude-haiku-5-5'});
+    assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.room")'), /claude-haiku|Raven/);
+    await browser('reload');
+    await browser('wait','.local-strip select');
+    await checkModel('Claude Haiku 5.5',false);
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'false');
+    assert.equal(checks.length,count+2);
+    await browser('select','.local-strip select','qwen3.5:4b');
+    await checkModel('Qwen 3.5 4B',true);
+    await browser('focus','.refresh-check');
+    await browser('press','Enter');
+    await click('Review local corrections');
+    await browser('wait','--text','No corrections suggested.');
+    await browser('press','Escape');
+    assert.equal((await browser('get','attr','.local-switch','aria-checked')).trim(),'false');
+    assert.deepEqual(correctionRequests.at(-1),{path:'/',model:'qwen3.5:4b'});
+    await browser('select','.local-strip select','claude-haiku-5-5');
+    lateCheck = Promise.withResolvers<void>();
+    localState = 'wait';
+    await click('Ask Claude now');
+    await browser('wait','.refresh-check[aria-label="Cancel check"]');
+    const beforeCancel = stops;
+    await click('Cancel check');
+    await browser('wait','.refresh-check[aria-label="Ask Claude now"]');
+    assert.ok(stops > beforeCancel);
+    await click('Ask Claude now');
+    await browser('wait','.refresh-check[aria-label="Cancel check"]');
+    const beforeLeaving = stops;
     assert.equal(prompts.length, promptsBeforeCorrections);
     await click('Switch or start a session');
     await click('New session');
+    await browser('wait','.local-switch');
+    await checkModel('Qwen 3.5 9B',true);
+    assert.ok(stops > beforeLeaving, 'leaving a session cancels even a one-off Claude request');
+    lateCheck.resolve();
+    localState = 'ready';
     // No microphone permission or real device. Exercise the worklet with a synthetic MediaStream.
     await browser('eval', `navigator.mediaDevices.getUserMedia = async () => {
       const context = new AudioContext();

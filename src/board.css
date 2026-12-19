@@ -157,8 +157,9 @@ dialog .node { padding-block: .5em }
   .audio-info .introduce { grid-column: 1 / -1 }
 }
 @container (max-width: 440px) {
-  .audio-info { font-size: 12px; gap: 8px }
-  .audio-info svg { display: none }
+  .audio-info { font-size: 12px; gap: 6px }
+  .audio-info > span { gap: 4px }
+  .audio-info .introduce svg { display: none }
 }
 @container (max-width: 430px) {
   .capture .record svg { display: none }

@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { maxItemLength, sectionKeys } from './src/design.ts';
+import type { ClaudeModel } from './src/models.ts';
 import { parseChallenges } from './src/challenge.ts';
 
 function instructions(challenge: boolean) {
@@ -57,33 +58,68 @@ export function streamedAnswer(json: string): string | undefined {
   try { return JSON.parse('"' + part[1] + '"'); } catch { return; }
 }
 
-export function claudeArgs(resume?: string, challenge = false) {
+function safeArgs(model?: ClaudeModel) {
   return [
     '--print', '--safe-mode', '--restricted', '--strict-mcp-config', '--tools', '',
     '--permission-prompts', 'none', '--disable-slash-commands',
+    ...(model ? ['--model', model] : []),
+  ];
+}
+
+export function correctionArgs(model: ClaudeModel, system: string, schema: object) {
+  return [...safeArgs(model), '--no-session-persistence', '--output-format', 'json',
+    '--system-prompt', system, '--json-schema', JSON.stringify(schema)];
+}
+
+export function claudeArgs(resume?: string, challenge = false, model?: ClaudeModel) {
+  return [
+    ...safeArgs(model),
     '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--system-prompt', instructions(challenge), '--json-schema', JSON.stringify(challenge ? challengeSchema : schema),
     ...(resume ? ['--resume', resume] : []),
   ];
 }
 
-export async function* checkpoint(prompt: string, resume: string | undefined, signal: AbortSignal, challenge = false) {
+async function startClaude(args: string[], prompt: string, signal: AbortSignal, timeout: number) {
   // Only use the operator's Claude login. Do not fall back to pay-as-you-go credentials.
   const env = { ...process.env };
-  for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']) delete env[key];
-  const status = await promisify(execFile)('claude', ['auth', 'status', '--json'], { env, timeout: 15000 })
+  for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN',
+    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY']) delete env[key];
+  const status = await promisify(execFile)('claude', ['auth', 'status', '--json'], { env, signal, timeout: 15000 })
     .catch(() => { throw Error('Run claude auth login with a subscription, then retry.'); });
   const auth = JSON.parse(status.stdout);
   if (!auth.loggedIn || auth.authMethod !== 'claude.ai' || auth.apiProvider !== 'firstParty') {
-    throw Error('Sign in to Claude Code with your subscription to use checkpoints.');
+    throw Error('Sign in to Claude Code with your subscription to use Claude.');
   }
-  const child = spawn('claude', claudeArgs(resume, challenge), { env, signal, timeout: 180000, stdio: ['pipe','pipe','ignore'] });
+  signal.throwIfAborted();
+  const child = spawn('claude', args, { env, signal, timeout, stdio: ['pipe','pipe','ignore'] });
   const exited = new Promise<number | null>(resolve => {
     child.on('error', () => resolve(null));
     child.on('close', resolve);
   });
   child.stdin.on('error', () => child.kill());
   child.stdin.end(prompt);
+  return { child, exited };
+}
+
+export async function claudeCorrection(model: ClaudeModel, system: string, data: string, schema: object, signal: AbortSignal) {
+  const { child, exited } = await startClaude(correctionArgs(model,system,schema),data,signal,45000);
+  try {
+    let text = '';
+    child.stdout.setEncoding('utf8');
+    for await (const chunk of child.stdout) text += chunk;
+    const result = JSON.parse(text);
+    if (await exited !== 0 || result.is_error || !Object.hasOwn(result.modelUsage ?? {},model)) {
+      throw Error('Claude correction unavailable.');
+    }
+    return result.structured_output;
+  } finally {
+    if (child.exitCode === null) child.kill();
+  }
+}
+
+export async function* checkpoint(prompt: string, resume: string | undefined, signal: AbortSignal, challenge = false, model?: ClaudeModel) {
+  const { child, exited } = await startClaude(claudeArgs(resume, challenge, model),prompt,signal,180000);
   let result;
   let json = '';
   let shown = 0;
