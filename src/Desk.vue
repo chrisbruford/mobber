@@ -2,7 +2,7 @@
 import { computed, nextTick, ref } from 'vue';
 import { AudioLines, Check, ChevronRight, CircleCheck, ClipboardList, CodeXml, FilePenLine, FileText, History, ListFilter, MessageSquare, MonitorUp, Plus, ScanSearch, Send, Square, X } from '@lucide/vue';
 import { modelName } from './models';
-import { models } from './useModels';
+import { claudeDefaultLabel, models } from './useModels';
 import { actions, finishReview, prepare, type Action, type Context, type Review, type Session, type Slide } from './session';
 import Design from './Design.vue';
 import Transcript from './Transcript.vue';
@@ -208,7 +208,7 @@ function showDesign() {
       </div>
       <div class="row model-choice">
         <select class="source" aria-label="Claude model" title="Claude model" v-model="selectedModel">
-          <option :value="undefined">Account default</option>
+          <option :value="undefined">{{ claudeDefaultLabel }}</option>
           <option v-if="missingModel && selectedModel" :value="selectedModel" disabled>
             {{ models.claude ? 'Unavailable · ' + modelName(selectedModel) : 'Finding models…' }}
           </option>

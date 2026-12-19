@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeArgs, claudeIds, correctionArgs } from '../claude.ts';
+import { claudeArgs, claudeModelList, correctionArgs } from '../claude.ts';
 import { localIds, requestBody } from '../inference.ts';
 import { cachedModels, correctionModel } from '../discovery.ts';
 import { isClaudeModel, modelName } from '../src/models.ts';
@@ -8,19 +8,23 @@ import { isClaudeModel, modelName } from '../src/models.ts';
 const local = ['qwen3.5:9b','team/reader:7b','claude-local:latest'];
 const remote = ['claude-haiku-5-5','claude-fable-5-2'];
 
-test('Claude initialization exposes only unique, resolved model IDs for our request', () => {
+test('Claude initialization exposes unique IDs and the resolved default for our request', () => {
   const response = {type:'control_response',response:{subtype:'success',request_id:'models',response:{
     account:{email:'private@example.invalid'},models:[
-      {value:'default',resolvedModel:'claude-haiku-5-5'},
       {value:'haiku',resolvedModel:'claude-haiku-5-5'},
+      {value:'default',resolvedModel:'claude-fable-5-2'},
       {value:'claude-fable-5-2'},{value:'opus'},null,{resolvedModel:'--tools'},
       {resolvedModel:'claude-bad id'},{resolvedModel:'claude-local:latest'},
     ],
   }}};
-  assert.equal(claudeIds({type:'system'}),undefined);
-  assert.deepEqual(claudeIds(response),remote);
+  assert.equal(claudeModelList({type:'system'}),undefined);
+  assert.deepEqual(claudeModelList(response),{ids:remote,defaultId:'claude-fable-5-2'});
+  response.response.response.models[1] = {value:'default',resolvedModel:'--tools'};
+  assert.deepEqual(claudeModelList(response),{ids:remote});
+  response.response.response.models.splice(1,1);
+  assert.deepEqual(claudeModelList(response),{ids:remote});
   response.response.request_id = 'other';
-  assert.equal(claudeIds(response),undefined);
+  assert.equal(claudeModelList(response),undefined);
   assert.equal(modelName(remote[1]!), 'Fable 5.2');
 });
 
@@ -57,20 +61,21 @@ test('only discovered IDs on the requested provider can run, including for old l
 
 test('concurrent lookups share a scan, failed refresh retains the last scan and empty success replaces it', async t => {
   t.mock.timers.enable({apis:['Date'],now:1000});
+  const list = {ids:remote,defaultId:'claude-haiku-5-5'};
   let scans = 0;
   const read = cachedModels(async () => {
     if (++scans === 2) throw Error('offline');
-    return scans === 1 ? local : [];
+    return scans === 1 ? list : {ids:[]};
   });
-  assert.deepEqual(await Promise.all([read(),read()]),[local,local]);
-  assert.deepEqual(await read(),local);
+  assert.deepEqual(await Promise.all([read(),read()]),[list,list]);
+  assert.deepEqual(await read(),list);
   assert.equal(scans,1);
   t.mock.timers.tick(300000);
-  assert.deepEqual(await read(),local);
+  assert.deepEqual(await read(),list);
   assert.equal(scans,2);
   t.mock.timers.tick(300000);
-  assert.deepEqual(await read(),[]);
-  assert.deepEqual(await cachedModels(async () => { throw Error('offline'); })(),[]);
+  assert.deepEqual(await read(),{ids:[]});
+  assert.deepEqual(await cachedModels(async () => { throw Error('offline'); })(),{ids:[]});
 });
 
 test('remote checks use a fresh tool-free call, separate from the resumed checkpoint', () => {

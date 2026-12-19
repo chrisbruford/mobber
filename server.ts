@@ -65,7 +65,9 @@ createServer(async (req, res) => {
     const body = Buffer.concat(chunks);
     if (path === '/models/local' || path === '/models/claude') {
       if (body.length) return fail(400, 'Model discovery takes no input.');
-      return res.end(JSON.stringify(await (path === '/models/local' ? localModels() : claudeModels())));
+      const {ids,defaultId} = await (path === '/models/local' ? localModels() : claudeModels());
+      if (defaultId) res.setHeader('X-Default-Model',defaultId);
+      return res.end(JSON.stringify(ids));
     }
     if (path === '/system-audio') {
       const id = req.headers['x-session'];
@@ -115,8 +117,8 @@ createServer(async (req, res) => {
         return res.end('{}');
       }
       const remote = path === '/corrections/claude';
-      const models = await (remote ? claudeModels() : localModels());
-      const model = correctionModel(models,remote,req.headers['x-model']);
+      const {ids} = await (remote ? claudeModels() : localModels());
+      const model = correctionModel(ids,remote,req.headers['x-model']);
       if (!model) return fail(400, 'Invalid correction model.');
       const check = requestBody(JSON.parse(body.toString()), model);
       if (!check) return fail(400, 'Invalid correction check.');
@@ -129,7 +131,7 @@ createServer(async (req, res) => {
     }
     if (path !== '/checkpoint') return fail(404, 'Not found');
     const { prompt, session, challenge, model } = JSON.parse(body.toString()) ?? {};
-    if (model !== undefined && (!isClaudeModel(model) || !(await claudeModels()).includes(model))) {
+    if (model !== undefined && (!isClaudeModel(model) || !(await claudeModels()).ids.includes(model))) {
       return fail(400, 'Claude model unavailable. Choose another model.');
     }
     if (res.destroyed) return;

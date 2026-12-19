@@ -177,7 +177,7 @@ export async function discoverLocal() {
   try {
     const res = await fetch(await url + '/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});
     if (!res.ok) throw Error('Ollama model discovery unavailable.');
-    return localIds(await res.json());
+    return {ids:localIds(await res.json())};
   } finally {
     clearTimeout(timer);
     child.kill();

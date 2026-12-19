@@ -138,7 +138,7 @@ flowchart TB
 | `POST /speakers` | Mono Float32 samples, `X-Speaker` UUID and `X-Source` of `mic` or `call` | Introduction result and active IDs. |
 | `POST /speech` | Mono Float32 samples, `X-Source` of `mic` or `call` | Clip-relative turns, optional warning, engine and worker memory. |
 | `POST /system-audio` | Empty body | Continuous binary stream of mono Float32 playback samples at 16 kHz. Closing the request releases the tap. |
-| `POST /models/local` and `POST /models/claude` | Empty body | JSON array of model IDs for the requested provider. |
+| `POST /models/local` and `POST /models/claude` | Empty body | JSON array of model IDs. Claude includes the resolved default ID in the `X-Default-Model` response header when available. |
 | `POST /checkpoint` | JSON with `prompt` and optional `session`, `challenge` and Claude `model` | Newline-delimited JSON with optional deltas, then a completed answer or error. |
 | `POST /corrections` | Numbered text and rules, `X-Session` owner UUID and optional local `X-Model` | Check state and verified proposals when complete. Defaults to the local model. |
 | `POST /corrections/claude` | Same payload and owner, with a required Claude `X-Model` | Same response. Each call starts a fresh CLI request with session persistence disabled. |
@@ -151,13 +151,13 @@ Node allows one active system capture and one checkpoint or question at a time. 
 The operator window [loads both lists independently](../src/useModels.ts) on startup and when it regains focus. No code changes are needed to add a model reported by either provider.
 
 - **Ollama.** Run `ollama pull <tag>` and confirm the tag appears in `ollama list`. [Local discovery](../inference.ts) reads `/api/tags` from a temporary private Ollama process with cloud disabled. It skips cloud tags and remote manifests, then stops the process. Qwen 3.5 9B stays the preferred model. If absent, the operator chooses a model explicitly.
-- **Claude.** Sign in with `claude auth login`. [Claude discovery](../claude.ts) checks the subscription and sends a stream-JSON `initialize` control request with no user prompt. It keeps unique full model IDs from `resolvedModel` or a full `value`. Account details stay out of HTTP responses. **Account default** for Ask Claude and Checkpoint omits `--model` and works independently of discovery.
+- **Claude.** Sign in with `claude auth login`. [Claude discovery](../claude.ts) checks the subscription and sends a stream-JSON `initialize` control request with no user prompt. It keeps unique full model IDs from `resolvedModel` or a full `value`. Account details stay out of HTTP responses. Ask Claude and Checkpoint show the family of the CLI’s `default` entry, for example **Default (Opus)**. When the CLI omits the resolved ID, the label stays **Default**. Either way, the default selection omits `--model` so Claude Code can follow account changes.
 
 The [server cache](../discovery.ts) shares concurrent requests and refreshes each list on the first lookup after five minutes. A failed lookup retains the last successful list, or an empty list on first use, and allows another attempt after 30 seconds. A successful empty list clears old entries. The server checks explicit selections against the appropriate provider before inference. Saved preferences survive an unavailable model. Restarting the server clears both caches.
 
 Discovery checks availability only. Try [fictional notes](../README.md#5-enable-transcript-corrections-optional) before relying on a new model. Local corrections need structured output with thinking off and at least 8,192 tokens of loaded context. Claude corrections need structured output and the selected ID in `modelUsage`. If a CLI update changes the initialization response, check the [adapter tests](../test/models.test.ts) and the [browser rehearsal](../test/design.check.ts).
 
-[Example of the expanded Corrections menu on a Mac with both providers](model-picker.png)
+See the [Corrections menu](model-picker.png) and [Ask Claude menu](claude-picker.png) on a Mac with both providers.
 
 ## Make a change safely
 

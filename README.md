@@ -89,7 +89,7 @@ pnpm start
 
 In a new session, select **Try a sample discussion → Checkpoint → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply and any proposed design changes appear in the operator window. Mobber uses the signed-in subscription and requires no API key. Use a recent Claude Code release with structured output support. We tested with 2.1.350.
 
-**Checkpoint** and **Ask Claude** each have a **Claude model** menu. Both start on **Account default**, which lets Claude Code choose as before. Choose a model reported by your signed-in Claude Code CLI to override either one for this session. The Ask setting also covers the shortcuts and follow-up questions. Changing models keeps the current conversation. Use **Advanced context** for a fresh start.
+**Checkpoint** and **Ask Claude** each have a **Claude model** menu. Both start on **Default**. When Claude Code reports the default model, its family appears in brackets, for example **Default (Sonnet)**. Leave this selected to follow changes to your account default. Choose a model reported by your signed-in Claude Code CLI to override either one for this session. The Ask setting also covers the shortcuts and follow-up questions. Changing models keeps the current conversation. Use **Advanced context** for a fresh start.
 
 Mobber checks Claude Code and Ollama in the background when you open or return to the operator window. Discovery sends no meeting text and runs no inference. The server caches each list for five minutes. If a saved model disappears, Mobber keeps your choice and marks it unavailable. Pick another model or return to Mobber after restoring it. See [Adding a model](docs/README.md#adding-a-model) for setup and compatibility checks.
 

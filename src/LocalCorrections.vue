@@ -11,7 +11,7 @@ const props = defineProps<{ session:Session; pending:number }>();
 const { enabled,model,remote,available,queue,status,checking,duration,check,stop,decide,message,undo,
   books,scope,entries,changeScope,changeRule,storageError } = useCorrections(props.session,toRef(props,'pending'));
 const panel = ref<HTMLDialogElement>();
-const selectedName = computed(() => (remote.value ? 'Claude ' : '') + modelName(model.value));
+const selectedName = computed(() => modelName(model.value));
 const item = computed(() => queue.value[0]);
 const schedule = computed(() => remote.value
   ? 'Ask Claude every minute, including earlier lines' : 'Check for corrections every minute on this Mac');
@@ -84,7 +84,7 @@ function saveRule() {
         </optgroup>
         <optgroup label="Remote · Anthropic">
           <option v-if="!models.claude?.length" disabled>{{ models.claude ? 'No Claude models found' : 'Looking for Claude…' }}</option>
-          <option v-for="id in models.claude" :key="id" :value="id" :title="id">Claude {{ modelName(id) }}</option>
+          <option v-for="id in models.claude" :key="id" :value="id" :title="id">{{ modelName(id) }}</option>
         </optgroup>
       </select>
     </label>

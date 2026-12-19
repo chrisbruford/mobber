@@ -103,13 +103,16 @@ async function startClaude(args: string[], prompt: string, signal: AbortSignal, 
 }
 
 // Ignore other control messages and keep account metadata inside the CLI boundary.
-export function claudeIds(message: {type?:string; response?:{subtype?:string; request_id?:string; response?:{models?:unknown}}}) {
+export function claudeModelList(message: {type?:string; response?:{subtype?:string; request_id?:string; response?:{models?:unknown}}}) {
   const result = message?.response;
   if (message?.type !== 'control_response' || result?.request_id !== 'models' || result.subtype !== 'success') return;
   const models = result.response?.models;
   if (!Array.isArray(models)) return;
   const ids = models.map(m => m?.resolvedModel ?? m?.value).filter(isClaudeModel);
-  if (ids.length || !models.length) return [...new Set(ids)];
+  if (models.length && !ids.length) return;
+  const defaultId = models.find(m => m?.value === 'default')?.resolvedModel;
+  const unique = [...new Set(ids)];
+  return isClaudeModel(defaultId) ? {ids:unique,defaultId} : {ids:unique};
 }
 
 export async function discoverClaude() {
@@ -119,7 +122,7 @@ export async function discoverClaude() {
   try {
     let models;
     for await (const line of createInterface({input:child.stdout})) {
-      if (line.trim()) models ??= claudeIds(JSON.parse(line));
+      if (line.trim()) models ??= claudeModelList(JSON.parse(line));
     }
     if (await exited === 0 && models) return models;
     throw Error('Claude model discovery unavailable.');

@@ -1,9 +1,11 @@
 import { defaultModel, isClaudeModel, type CorrectionModel } from './src/models.ts';
 
-export function cachedModels(discover: () => Promise<string[]>) {
-  let last: string[] = [];
+type ModelList = { ids: string[]; defaultId?: string };
+
+export function cachedModels(discover: () => Promise<ModelList>) {
+  let last: ModelList = {ids:[]};
   let expires = 0;
-  let pending: Promise<string[]> | undefined;
+  let pending: Promise<ModelList> | undefined;
   return async () => {
     if (Date.now() < expires) return last;
     return pending ??= discover().then(models => {
