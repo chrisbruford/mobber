@@ -5,6 +5,7 @@ Read [VISION.md](VISION.md) before changing the product experience. Start with w
 ## Where a change belongs
 
 - `src/session.ts` owns transcript grouping, corrections, prompt snapshots and session export. `src/design.ts` handles document edits, revisions and design export. Keep these rules testable without Vue.
+- [Transcript corrections](docs/corrections.md) use `src/corrections.ts` for evidence and rules, `src/useCorrections.ts` for scheduling and review, and `inference.ts` for local or Claude checks. `src/useModels.ts` loads the model lists cached by `discovery.ts`.
 - `src/App.vue` persists sessions and controls projection. `src/board.ts` selects board content. Both views use `Board.vue`. `Transcript.vue` and `audio.ts` capture the room. `Desk.vue` coordinates checkpoints, questions, reviews and decisions. Keep operator controls off the shared screen.
 - `server.ts` serves the built app on loopback and checks local requests. `claude.ts` and `speech.ts` manage subprocesses. The Swift worker lives in `speech/`. Keep test fixtures out of the live server.
 
@@ -12,7 +13,8 @@ Read [VISION.md](VISION.md) before changing the product experience. Start with w
 
 - Audio stays on this Mac. Voice references last for one active session. Use synthetic voices for checks. Keep recordings, downloads, real transcripts, credentials and Claude IDs out of Git and screenshots.
 - Consecutive turns can share a paragraph. Preserve the underlying clips, times and stable line numbers for corrections and citations.
-- Send only when the operator submits a checkpoint or question. Keep the subscription check, tools disabled and transcript text separate from instructions. Mark only the captured lines as sent after a complete response. Recording can continue during a request.
+- Send checkpoints and questions only when the operator submits them. Keep the subscription check, tools disabled and transcript text separate from instructions. Mark only the captured lines as sent after a complete response. Recording can continue during a request.
+- Model discovery and selection send no meeting text. Claude corrections require an explicit one-off request or opt-in to recurring checks. Never persist that remote permission, switch providers automatically, resume the checkpoint conversation or mark lines as sent during corrections.
 - Suggestions need review. Applying a design edit never records a decision. Start live board sharing only on explicit request, follow saved changes and keep drafts private. Single slides are snapshots. Clear the wall on session switch. Check both Markdown exports when content boundaries change.
 - Existing browser sessions must still open. Exercise an older session with missing fields and a second independent session. Never clear an operator's browser data to fix a test.
 
@@ -23,6 +25,7 @@ Start with a failing example for a bug. Use the cheapest layer that observes the
 | Change | Check |
 | --- | --- |
 | Session rules, prompts, validation or export | `pnpm test` with literal expected results. Cover failure and retry where state could be lost. |
+| Transcript corrections or model choices | `pnpm test` and `pnpm test:design` with fictional excerpts and scripted providers. Check opt-in, cancellation, stale evidence and projector privacy. |
 | Vue or TypeScript | `pnpm build` for type checking and the production bundle. For design interactions run `pnpm test:design` with agent-browser. Check keyboard use and laptop widths. |
 | Speech and attribution | `pnpm speech`, then `pnpm test:speech`. Check the Whisper override if shared code changed. For accuracy claims use the [replay guide](test/LocalSpeech/README.md) and distinguish scripted voices from room recordings. |
 

@@ -1,6 +1,6 @@
 # From a Claude request to a design revision
 
-[Engineering guide](README.md) · [Audio and speakers](audio.md) · [Operator walkthrough](../README.md#try-a-checkpoint-and-a-challenge)
+[Engineering guide](README.md) · [Audio and speakers](audio.md) · [Transcript corrections](corrections.md) · [Operator walkthrough](../README.md#try-a-checkpoint-and-a-challenge)
 
 Three records answer different questions. A **review** records what Claude returned. A **revision** records what someone changed in the working design. A **decision** records what someone explicitly approved. A single checkpoint can produce one review, several pending edits and zero revisions or decisions.
 
@@ -8,7 +8,7 @@ Three records answer different questions. A **review** records what Claude retur
 
 **Checkpoint** and **Ask Claude** use [`Desk.vue`](../src/Desk.vue) and the same `POST /checkpoint` route. The action selects the instructions in [`session.ts`](../src/session.ts). A checkpoint asks for a short recap. Challenge, Summarise, Prototype, Draft ADR and free-form questions can all run independently. **Send to Claude** submits the request.
 
-The session remembers `checkpointModel` and `askModel` separately. The shortcuts use `askModel`. Switching models preserves the conversation unless the operator requests a fresh start. [Transcript corrections](README.md#local-http-contract) have their own selection and never resume this conversation. See [Adding a model](README.md#adding-a-model) for how the CLI supplies the model list and how Mobber handles a missing model.
+The session remembers `checkpointModel` and `askModel` separately. The shortcuts use `askModel`. Switching models preserves the conversation unless the operator requests a fresh start. The [correction model](corrections.md#choose-where-the-text-goes) is independent. A Claude correction never resumes this conversation. **Preview text** covers only the checkpoint or question. See [Adding a model](README.md#adding-a-model) for how the CLI supplies the model list and how Mobber handles a missing model.
 
 ```mermaid
 sequenceDiagram
@@ -20,9 +20,12 @@ sequenceDiagram
     Op->>UI: Send to Claude
     UI->>State: prepare()
     State-->>UI: Request snapshot
-    UI->>Node: POST /checkpoint
+    UI->>Node: POST /checkpoint with optional model and resume ID
+    opt Explicit model
+        Node->>Node: Check ID against Claude list
+    end
     Node->>CLI: Check subscription
-    Node->>CLI: Run without tools
+    Node->>CLI: Use selected model or CLI default without tools
     opt Leading answer is available
         CLI-->>Node: Partial JSON
         Node-->>UI: Preview text deltas
@@ -73,6 +76,8 @@ Suppose lines 1–12 are in the snapshot. While Claude responds, audio appends l
 
 After the reply, the operator corrects line 8 from “thirty days” to “seven days”. A pending proposal citing line 8 is now stale. The next continuation sends corrected line 8 and new line 13.
 
+Accepting a [suggested transcript correction](corrections.md#what-a-review-changes) has the same effect as editing the text manually. Running a check, dismissing a suggestion or adding a dictionary rule leaves `turn.sent` untouched. Even when Claude supplied the correction, the checkpoint conversation learns the new wording only on a later submission.
+
 ## How a proposal becomes a revision
 
 A structured proposal has a section, a numbered target, plain text and transcript sources. For example, if line 7 discusses duplicate charges, Claude could return this entry in `changes`.
@@ -112,9 +117,9 @@ A risk Claude imagines can be worth exploring without any transcript evidence. F
 | --- | --- |
 | Live projector | [Selected board fields](README.md#how-projection-works) and capture status. Explicit slides can show an answer, a decision or the current design. |
 | Design download | [`exportDesign()`](../src/design.ts) writes the title, current working design and approved decisions. |
-| Session export | [`exportNotes()`](../src/session.ts) adds original answers including dismissed challenges, focus text and the numbered transcript. |
+| Session export | [`exportNotes()`](../src/session.ts) adds original answers including dismissed challenges, focus text and the numbered transcript with its current wording. |
 
-Neither Markdown file contains the revision log, pending edit list or internal Claude IDs. [`Markdown.vue`](../src/Markdown.vue) renders answers with HTML, links, images and automatic links disabled. Design fields use `plainText()` when formatted for Markdown.
+Neither Markdown file includes the stored original wording field, correction queue, dictionary, revision log, pending edit list or internal Claude IDs. An old answer can still quote earlier wording. [`Markdown.vue`](../src/Markdown.vue) renders answers with HTML, links, images and automatic links disabled. Design fields use `plainText()` when formatted for Markdown.
 
 ## Check a change
 

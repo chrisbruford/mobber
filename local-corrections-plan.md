@@ -1,8 +1,10 @@
 # Transcript corrections
 
+[Operator setup](README.md#5-enable-transcript-corrections-optional) · [Current workflow and architecture](docs/corrections.md) · [Model discovery](docs/README.md#adding-a-model)
+
 ## Outcome
 
-An operator can check recent speech with Qwen on this Mac or send a correction request to Claude through the signed-in subscription. The room sees only the board. Corrections start off, with Qwen 3.5 9B selected. An operator who leaves them off needs no model or extra service.
+An operator can check transcript lines with an installed Ollama model on this Mac or choose a Claude model through the signed-in subscription. The room sees only the board. Corrections start off, with Qwen 3.5 9B selected. An operator who leaves them off needs no model or extra service.
 
 **Remote requests.** Choosing a model sends nothing. The operator can ask once about recent speech or invite Claude to check every minute, including earlier batches. The latter permission lives in the current view and expires on reload, session change, model change or dictionary switch. Remote checks send numbered text, selected terms and feedback. Follow-ups may include a proposed change. They have no tools, use no checkpoint history and never mark lines as sent to a checkpoint. No model silently falls back to another provider.
 

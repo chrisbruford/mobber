@@ -1,12 +1,14 @@
 # Mobber
 
-[Product vision](VISION.md) · What someone walking into a design session halfway through should see on the wall.
+[Product vision](VISION.md) · [Interactive C4 explorer](docs/mobber-c4.html)
 
 Mobber gives engineers a [shared design board](#the-room-board) on the projector and a private operator view on one laptop. It transcribes locally, tracks speakers and keeps a [living design document](#living-design-document). The team decides when to invite Claude into the discussion.
 
-The [engineering guide](docs/README.md) maps the running system with C4 diagrams and traces [audio into the transcript](docs/audio.md) and [Claude reviews into design revisions](docs/checkpoints.md).
+If a technical term sounds wrong, edit the clip yourself or [ask for spelling suggestions](#5-enable-transcript-corrections-optional). Checks are off by default. Use an installed Ollama model for a local check, or ask Claude to check text through your subscription.
 
-Proposed experiments include [a local facilitator for design sessions](local-llm.md) and [conversation branching](conversation-branching.md).
+The [engineering guide](docs/README.md) traces [audio into the transcript](docs/audio.md), [corrections and model choices](docs/corrections.md) and [Claude reviews into design revisions](docs/checkpoints.md).
+
+[Local board drafts](local-llm.md#next-experiment--draft-changes-to-the-board) and [conversation branching](conversation-branching.md) are proposals.
 
 ## Quick start
 
@@ -95,9 +97,9 @@ Mobber checks Claude Code and Ollama in the background when you open or return t
 
 ### 5. Enable transcript corrections (optional)
 
-The **Corrections** bar sits beneath the recording controls. Pick a model on the right. A shield with a tick means the model runs on this Mac. The browser remembers your selection for this session. Switching models stops current work and turns off scheduled checks. There is no automatic switch between local and remote.
+The **Corrections** bar sits beneath the recording controls. Use the model menu on the right. A shield with a tick beside the model means this check runs on your Mac. The separate **Local transcription** label refers to audio only. The browser remembers your selection for this session. Switching models stops current work and turns off scheduled checks. There is no automatic switch between local and remote.
 
-- The switch on the left turns automatic checks on or off. They start off in a new session and run about once a minute when enabled.
+- The switch on the left enables automatic checks about once a minute. It is off in a new session.
 - The refresh icon runs a check now, even with automatic checks off. Click the spinner to cancel the current check.
 - Select **Corrections** or its count to review suggestions and edit the dictionary.
 
@@ -109,22 +111,25 @@ ollama pull qwen3.5:9b
 
 The picker lists local Ollama tags installed on this Mac, including alternatives such as `qwen3.5:4b`. If the default is missing, choose an installed model or pull it first. Mobber starts a private loopback Ollama process with cloud disabled and never downloads models. Speech and local corrections share memory. Local checks wait for transcription and pause under macOS memory pressure.
 
-The switch setting persists for local models in this session. To rehearse, add “Put failed deliveries on the retry cue.” and “How long do deliveries stay in the retry queue?” as separate notes, then select refresh. If the model is unavailable, fix the setup and select refresh again.
+The switch setting persists for local models in this session. To rehearse, add “Use the retry cue.” and “The retry queue is busy.” as separate notes, then select refresh. The model may suggest **cue → queue** or return no suggestions. If the model is unavailable, fix the setup and select refresh again.
 
-**Remote through Claude.** Use the subscription login from step 4. Choose a Claude model, for example Haiku 5.5. Selecting it sends nothing. Refresh checks recent speech once. Turning on the switch authorises recurring checks, including batches of earlier lines. They can continue while recording is paused. Switch them off, change dictionary or model, switch sessions or reload to stop them. Text already sent cannot be recalled.
+**Remote through Claude.** Use the subscription login from step 4. Choose a model under **Remote · Anthropic** and check the notice below the controls. Selecting it sends no meeting text. The choice is independent of Checkpoint and Ask Claude.
+
+- **Ask Claude now** (refresh) checks recent transcript lines once, including typed notes. It leaves the switch as it was.
+- **Ask Claude every minute** (switch) also allows checks of earlier lines. **Pausing recording does not stop these checks.** Turn off the switch to stop them. Switching model, dictionary or session, or reloading the page, also ends this permission. The saved model choice survives a reload. Text already sent cannot be recalled.
 
 Claude checks send numbered transcript excerpts, selected dictionary terms and feedback rules to Anthropic. Verification may send shorter excerpts and a proposed edit in further requests. Each call counts towards subscription usage. Audio stays on the Mac. These checks use a fresh conversation each time and leave checkpoint history and line tracking alone.
 
 **Reviewing suggestions**
 
 1. A recent check reads up to three minutes of numbered text. Each check includes up to 48 lines and 16 rules within a byte budget. Lines over 1,200 characters are skipped.
-2. Mobber checks the quoted words and your rules. The review shows where the replacement appeared, whether it came from your dictionary or whether the model inferred it from context.
+2. Mobber checks the quoted words and your rules. The private review shows where the replacement appeared, whether it came from your dictionary or whether the model inferred it from context.
 3. Review each proposed edit against the cited wording. If the same words appear several times in a clip, tick each occurrence you want to change. None are preselected. Use the pencil to adjust the replacement first. **Accept** saves the edit. **Dismiss** skips that change on this line. **Never suggest this pair** blocks the substitution. **Protect** preserves a term. **Undo** reverses the last review while it is still available. The regular transcript editor shows the original wording.
 4. Expand **Dictionary** to add, edit or remove rules. Accepting a suggestion records a preference. Editing text in the transcript leaves the dictionary unchanged. Rules stay in this session by default. To reuse them, explicitly choose **Personal** or **New project** and select the same dictionary in another session on this browser. New rules then go into that dictionary. Session rules continue to apply. Switching dictionaries clears pending suggestions and earlier-line checks. Only short terms and counts are shared.
 5. While enabled, a newly accepted spelling or protected term can trigger a review of earlier lines. For a name the dictionary already knows, a newly accepted correction triggers a search for that specific substitution. Mobber works backwards through one small batch per check, giving recent speech priority. It can continue while recording is paused. Every proposed change still needs your approval.
-6. Switching off cancels work and releases the local model if running. You can still review queued suggestions and edit the transcript. Only accepted wording goes into exports and future submitted checkpoints. The projector never shows the review queue or dictionary.
+6. Switching off cancels work and releases the local model if running. You can still review queued suggestions and edit the transcript. The session export and the next checkpoint or question use the corrected text. The design download omits the transcript. Neither file nor the projector includes the review queue or dictionary.
 
-This is an experiment in English technical vocabulary. Models can miss mistakes or confuse distinct products. Check the wording before accepting, especially names, quantities and commitments. See the [implementation and verification notes](local-corrections-plan.md).
+This is an experiment in English technical vocabulary. Models can miss mistakes or confuse distinct products. Check the wording before accepting, especially names, quantities and commitments. See [how Mobber verifies a correction](docs/corrections.md) and the [workshop replay](local-corrections-plan.md#workshop-replay-19-december-2026).
 
 ## Troubleshooting
 
@@ -135,6 +140,8 @@ This is an experiment in English technical vocabulary. Models can miss mistakes 
 | The level meter stays flat | Check Chrome's microphone permission for the local site, [macOS microphone access](https://support.apple.com/guide/mac-help/control-access-to-the-microphone-on-mac-mchla1b1e1fe/mac) for Chrome and the selected input device. |
 | Speech is unavailable | Stop the server, rerun `pnpm speech` and check for download or build errors. Run `pnpm start` after setup succeeds. |
 | Claude won't start | Check `claude auth status --text` in the terminal that starts Mobber. Use your Claude subscription login. The app skips API-key authentication. |
+| **Choose a model** or **Unavailable** | Check `ollama list` or your Claude sign-in in the terminal running Mobber. Return to the operator window to refresh the lists. [Discovery caches results](docs/README.md#adding-a-model) for up to five minutes. Pick another available model or wait for the saved choice to return. |
+| **Check unavailable** | Open **Corrections** for details. Check local installation or Claude usage limits, then use refresh to retry. Recording and manual editing can continue. |
 | The projector window doesn't open | Allow pop-ups for the local site. Set the second display to extend your desktop, then move the new window onto it. |
 
 ### Check transcription performance
@@ -173,7 +180,7 @@ The left side of the laptop shows the board. Use the pencil beside **Discussing 
 1. Use **Sessions → New session** for the meeting. Edit the title, set a discussion topic and capture the problem or constraints you already know.
 2. Select **Share live board** and move the new window onto the second screen.
 3. Get agreement to record and check your team's policy on sharing design text. While paused, select **Introduce speakers**. Enter a distinct name, select **Record introduction** and have that person speak alone from their seat for about ten seconds. Wait for the tick, then repeat for each participant. Pick **Done**. The introductions are optional.
-4. Start recording. Watch the level meter. Entries arrive in batches of about 10–18 seconds plus processing time. **Pause** releases the selected inputs and processes the last clips locally. Wait for pending clips before a checkpoint. You can also type or paste notes below the transcript.
+4. Start recording. Watch the level meter. Entries arrive in batches of about 10–18 seconds plus processing time. **Pause** releases the selected inputs and processes the last clips locally. Wait for pending clips before a checkpoint. You can also type or paste notes below the transcript. Check names and technical terms with the pencil or [Corrections](#5-enable-transcript-corrections-optional).
 5. At a natural pause, select **Checkpoint** to recap changes and surface the next question. Or choose **Ask Claude** to explore a question in your own words, with shortcuts for **Summarise**, **Challenge**, **Prototype** and **Draft ADR**. You can use either independently. A prototype is a code example for review. Mobber cannot run it.
 6. Use **Preview text** to inspect the request. **Send to Claude** submits this request to Anthropic. Remote corrections have their own controls. Review proposed edits before applying them. **Record decision → Approve decision** adds what the team agreed to the decision log.
 
@@ -227,13 +234,13 @@ Nemotron tracks up to eight voices across clips, including after **Pause** and *
 - Attribution is an estimate. A close match between two names can appear as **Unknown**. Short turns, similar voices, overlapping speech and changes of microphone position can still cause mistakes.
 - This POC uses English speech and the browser's default microphone. Rehearse with two people in the actual room. Check names and technical terms. Speech can be missed at clip boundaries. Unsaved audio is lost if the tab closes or processing fails.
 - Sessions, design versions, pending reviews and Claude session IDs use this browser's local storage. Space is limited. Export before clearing site data or if you see a save warning. Claude Code stores checkpoint and question history. Checkpoints, questions and opt-in Claude corrections send text to Anthropic and count against the signed-in account’s usage. Remote corrections run once per request or on the schedule you enable for the current session.
-- Vue 3 and TypeScript render the operator and projector views. The local Node server runs the speech worker and the installed Claude CLI with tools disabled. [Conversation branching](conversation-branching.md) is future work.
+- Vue 3 and TypeScript render the operator and projector views. The local Node server runs the speech worker, a private Ollama process for local corrections and the installed Claude CLI with tools disabled. [Conversation branching](conversation-branching.md) is future work.
 
 ## Checks
 
-Run `pnpm test` for session, checkpoint and document tests. Run `pnpm build` for the type-checked production build.
+Run `pnpm test` for session, correction, model discovery, checkpoint and document tests. Run `pnpm build` for the type-checked production build.
 
-For an optional browser walkthrough, install [agent-browser](https://github.com/vercel-labs/agent-browser) with Chromium and run `pnpm test:design`. It starts a separate local preview with a fictional discussion and scripted Claude replies. It checks editing, reload, a second checkpoint, restore, retry, discard and session isolation. It needs no microphone, speech models or Claude account.
+For an optional browser walkthrough, install [agent-browser](https://github.com/vercel-labs/agent-browser) with Chromium and run `pnpm test:design`. It starts a separate local preview with a fictional discussion and scripted Claude replies. It checks model selection, correction review and undo, projector privacy, editing, reload, a second checkpoint, restore, retry, discard and session isolation. It needs no microphone, speech models or Claude account.
 
 - `pnpm test:design --screenshots` saves operator and projector views in `.mobber/tour/`, including the context choices and challenge review.
 - `pnpm test:design --record` records the walkthrough in `.mobber/tour/design.mp4` and requires ffmpeg.
