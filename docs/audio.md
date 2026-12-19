@@ -1,6 +1,6 @@
 # From audio to attributed text
 
-[Engineering guide](README.md) · [Checkpoint snapshots](checkpoints.md) · [Speech setup](../README.md#quick-start)
+[Engineering guide](README.md) · [Transcript corrections](corrections.md) · [Checkpoint snapshots](checkpoints.md) · [Speech setup](../README.md#quick-start)
 
 Start at [`useAudio()`](../src/audio.ts). The browser owns the recording clock and decides when a clip is ready. Node passes each clip to a persistent Swift worker. The worker returns words grouped into speaker turns with times relative to that clip. The browser adds the window’s start time and appends the turns to the session.
 
@@ -74,7 +74,7 @@ An introduction captures up to ten seconds from one source and posts to `/speake
 
 A new anonymous Nemotron track needs 120 active 10 ms frames in the clip, or 300 when introductions exist on that source. Short replies can match an existing track or remain **Unknown**. A suspected split of one enrolled speaker triggers an extra SpeakerKit check under the conditions in `Tracker.attribute()`. If attribution fails or word timings cannot account for the decoded text, Mobber preserves the original text with a warning.
 
-[`Transcript.vue`](../src/Transcript.vue) and [`session.ts`](../src/session.ts) offer three different corrections.
+[`Transcript.vue`](../src/Transcript.vue) and [`session.ts`](../src/session.ts) offer three manual corrections. None needs a language model.
 
 | Operation | Effect |
 | --- | --- |
@@ -82,7 +82,15 @@ A new anonymous Nemotron track needs 120 active 10 ms frames in the clip, or 300
 | Move a paragraph | Reassigns only its underlying turns. The original voice can still be recognised elsewhere. |
 | Edit a clip | Corrects wording or speaker on one turn. The display groups adjacent matching names from the same source, keeping notes and unknown turns separate. |
 
-These operations preserve the underlying line numbers. The next request compares the rendered text, including the resolved name, with the last successful snapshot.
+These operations preserve the underlying line numbers. The next checkpoint or question compares the rendered line, including the resolved name, with the last successful snapshot.
+
+### Check a technical term
+
+After the browser appends the turns, [Corrections](corrections.md) can check their wording with an installed Ollama model or a Claude model chosen by the operator. The same check can include typed notes. It works from numbered text and selected dictionary rules. Audio, voice references and speaker metadata stay out of the request.
+
+Checks start off. Refresh checks recent text. The switch schedules checks that can include earlier lines and continue after **Pause**. Look for the shield beside the correction model to confirm a local check. The **Local transcription** indicator describes only the speech worker.
+
+An accepted suggestion edits one turn and records a preference. A manual edit leaves the dictionary alone. Both preserve the first wording for **Original wording** in the clip editor. Text edits leave voice recognition and speaker assignments alone.
 
 ## Diagnose a recording
 

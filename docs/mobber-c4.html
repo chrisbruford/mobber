@@ -213,30 +213,30 @@ const DIAGRAMS = {
       {id:'audio',col:0,row:1.76,icon:'wave',kind:'Local input',name:'Mac audio',
         text:'Provides the room microphone and audio playing on the Mac.',
         detail:'Mobber can capture either input or both. The playback tap hears all applications, including notifications. Mobber has no access to the meeting roster. The speech worker infers who spoke from the audio.', related:'capture', files:['src/audio.ts',tap]},
-      {id:'mobber',col:1,row:1,detail:'The browser owns the meeting. The server runs local processes for speech and Claude. Only confirmed changes reach the live board.',icon:'wave',kind:'Software system',name:'Mobber',featured:true,
+      {id:'mobber',col:1,row:1,detail:'The browser owns the meeting. Node connects local speech, optional Ollama corrections and Claude Code. Only confirmed changes reach the live board.',icon:'wave',kind:'Software system',name:'Mobber',featured:true,
         text:'Turns speech into a private transcript and keeps the team’s working design.',to:'container'},
       {id:'team',col:2,row:0.24,icon:'person',kind:'People',name:'Design team',
         text:'Follows the proposal, risks and decisions on a shared display.',
         detail:'The projector is a read-only window on the same laptop. To include remote participants, share that window through the call application. The team can see whether recording is active.', related:'projector', files:['src/Projector.vue']},
       {id:'claude',col:2,row:1.76,icon:'chat',kind:'External service',name:'Claude',
-        text:'Reviews the design and selected transcript text on request.',
-        detail:'The local Claude Code CLI uses the signed-in subscription. The operator can also request transcript corrections once or every minute. Audio stays on the Mac. Returning a proposal does not change the design or approve a decision.', related:'code', files:['claude.ts','src/models.ts']}
+        text:'Answers questions, reviews designs or checks wording.',
+        detail:'The local Claude Code CLI uses the signed-in subscription. The operator can also request transcript corrections once or every minute. Audio stays on the Mac. Returning a proposal does not change the design or approve a decision.', related:'models', files:['claude.ts','src/models.ts']}
     ],
     edges:[
       ['operator','mobber','Directs session'], ['audio','mobber','Speech'],
-      ['mobber','team','Live board'], ['mobber','claude','Text on request']
+      ['mobber','team','Live board'], ['mobber','claude','Selected text']
     ]
   },
   container:{
     title:'Containers', level:'C4 · Level 2', icon:'box', parent:'context',
-    summary:'The browser owns the meeting. A loopback server connects it to the speech worker and Claude Code.',
+    summary:'The browser owns the meeting. Node connects it to local speech, optional Ollama checks and Claude Code.',
     nodes:[
       {id:'ui',col:0,row:1,icon:'box',kind:'Vue · TypeScript',name:'Operator app',
-        text:'Collects audio, edits the session and reviews Claude’s replies.',
+        text:'Captures speech and lets the operator review suggestions.',
         detail:'App.vue owns the active session. The desk can display different tools while the transcript stays mounted and continues recording.',to:'component',files:['src/App.vue','src/Desk.vue']},
       {id:'storage',col:0,row:0,icon:'db',kind:'Browser storage',name:'localStorage',
-        text:'Stores the full session and a separate view for the room.',
-        detail:'The key mobber.sessions.v1 contains all sessions. The first is active. A second key, mobber.room, holds the selected board or slide. A different browser profile or port has separate storage. Use one operator tab to avoid overwriting edits.', files:['src/App.vue','src/board.ts']},
+        text:'Stores sessions, dictionaries and a separate room view.',
+        detail:'The key mobber.sessions.v1 contains all sessions. The first is active. Personal and project rules live in mobber.dictionaries.v1. Only mobber.room holds the shared board or slide. A different browser profile or port has separate storage. Use one operator tab to avoid overwriting edits.', files:['src/App.vue','src/board.ts','src/useCorrections.ts']},
       {id:'room',col:1,row:0,icon:'screen',kind:'Vue · /#room',name:'Projector window',
         text:'Reads the shared view and updates the second display.',
         detail:'A second window renders a live board or a fixed slide. It rereads the room key when another window on the same origin changes storage.',to:'projector',files:['src/Projector.vue']},
@@ -249,71 +249,80 @@ const DIAGRAMS = {
       {id:'worker',col:2,row:1,icon:'wave',kind:'Swift · Core ML',name:'MobberSpeech',
         text:'Cohere transcribes speech. Nemotron tracks speakers.',
         detail:'A persistent process combines timed words with speaker activity. It keeps separate microphone and playback histories and reuses the loaded models.',to:'speech',files:[worker,'speech.ts']},
+      {id:'ollama',col:1,row:2,icon:'shield',kind:'Local process',name:'Ollama',
+        text:'Checks wording with an installed model on this Mac.',
+        detail:'Node launches a private loopback process with cloud access disabled. It checks the loaded model and context size. The browser gives pending speech priority.',to:'corrections',files:['inference.ts']},
       {id:'cli',col:2,row:2,icon:'chat',kind:'External CLI',name:'Claude Code',
-        text:'Sends text to Anthropic and streams a structured reply.',
-        detail:'Node checks the subscription and starts a restricted, tool-free command. Questions and checkpoints can resume a previous conversation. Correction calls start fresh with session persistence disabled.',to:'code',files:['claude.ts']}
+        text:'Lists Claude models and sends approved text to Anthropic.',
+        detail:'Node checks the subscription and starts a restricted, tool-free command. Questions and checkpoints can resume a previous conversation. Correction calls start fresh with session persistence disabled.',to:'models',files:['claude.ts']}
     ],
     edges:[
       ['ui','storage','Saves JSON'], ['storage','room','Room updates'], ['ui','node','Local HTTP'],
-      ['node','tap','Starts tap'], ['node','worker','Audio clips'], ['node','cli','Prompt']
+      ['node','tap','Starts tap'], ['node','worker','Audio clips'], ['node','ollama','Local text'], ['node','cli','CLI calls']
     ]
   },
   deployment:{
     title:'Deployment',level:'Runtime',icon:'cloud',
     summary:'Capture and editing run locally. Questions, checkpoints and optional Claude corrections use the remote service.',
     nodes:[
-      {id:'windows',col:0,row:0,icon:'box',kind:'Browser',name:'Two Vue windows',
+      {id:'windows',col:0,row:1,icon:'box',kind:'Browser',name:'Two Vue windows',
         text:'The operator and projector share one browser origin.',
         detail:'The same production bundle mounts App at / and Projector at /#room. A different port isolates browser storage. A second server started from the same directory still reads the same build.',files:['src/main.ts'],related:'projector'},
-      {id:'build',col:0,row:1,icon:'repo',kind:'Files on the Mac',name:'Production build',
+      {id:'build',col:0,row:0,icon:'repo',kind:'Files on the Mac',name:'Production build',
         text:'pnpm start type-checks Vue and builds dist/ with Vite.',
         detail:'Node reads the files on each request. During another meeting, use pnpm test:design for an isolated rehearsal or build to another directory.',files:['package.json','vite.config.ts']},
-      {id:'node',col:1,row:0,icon:'network',kind:'Node.js',name:'Loopback server',
+      {id:'node',col:1,row:1,icon:'network',kind:'Node.js',name:'Loopback server',
         text:'Listens on 127.0.0.1 using port 4317 unless PORT is set.',
-        detail:'The local server is the parent process for speech, system capture and the CLI. It does not persist a meeting database.',to:'server',files:['server.ts']},
-      {id:'native',col:2,row:0,icon:'wave',kind:'Apple silicon',name:'Native helpers',
+        detail:'The server launches the speech worker, system capture helper, Ollama and Claude Code as needed. It does not persist a meeting database.',to:'server',files:['server.ts']},
+      {id:'native',col:1,row:0,icon:'wave',kind:'Apple silicon',name:'Native helpers',
         text:'Swift runs speech on macOS 14+ and the tap on 14.2+.',
         detail:'pnpm speech builds the worker, fetches models and runs setup. pnpm call separately compiles MobberSystemAudio. Typed notes work without either helper.',files:['speech/Package.swift','package.json'],related:'speech'},
-      {id:'models',col:2,row:1,icon:'db',kind:'Files on the Mac',name:'Model weights',
+      {id:'models',col:2,row:0,icon:'db',kind:'Files on the Mac',name:'Speech models',
         text:'Core ML loads the speech models from local caches.',
         detail:'Cohere and Nemotron use .mobber/models. WhisperKit and SpeakerKit use the Argmax cache under Documents. Model downloads happen during setup.',files:['speech/fetch.py',worker]},
+      {id:'ollama',col:2,row:1,icon:'shield',kind:'Local process',name:'Private Ollama',
+        text:'Lists local tags and checks text with cloud access off.',
+        detail:'Install the chosen tag with ollama pull before use. Node starts a temporary process for discovery and a separate private runner for checks. Mobber never downloads a correction model.',to:'corrections',files:['inference.ts']},
       {id:'cli',col:1,row:2,icon:'chat',kind:'Local process',name:'Claude Code',
-        text:'Runs for one submitted request with tools disabled.',
-        detail:'The server passes the text on stdin. Resume uses a conversation ID from the session, independently of the local meeting ID.',to:'code',files:['claude.ts']},
+        text:'Uses the signed-in subscription with tools disabled.',
+        detail:'Discovery asks the CLI for models without a meeting prompt. Checkpoints and questions can resume a conversation. Every correction call starts fresh with session persistence disabled.',to:'models',files:['claude.ts']},
       {id:'remote',col:2,row:2,icon:'cloud',kind:'Remote service',name:'Anthropic',
         text:'Processes the prompt using the operator’s subscription.',
         detail:'Preview text shows outgoing questions and checkpoints. Optional Claude corrections send numbered text, selected dictionary terms and feedback rules. Audio stays on the Mac.',files:['src/session.ts','src/useCorrections.ts']}
     ],
-    edges:[['windows','node','HTTP'],['build','windows','UI bundle'],['node','native','Starts'],['models','native','Loads locally'],['node','cli','Runs on send'],['cli','remote','Text only']]
+    edges:[['windows','node','HTTP'],['build','windows','UI bundle'],['node','native','Starts'],['models','native','Loads locally'],['node','ollama','Loopback'],['node','cli','Starts CLI'],['cli','remote','Text only']]
   },
   component:{
     title:'Operator app',level:'C4 · Level 3',parent:'container',icon:'box',
     summary:'The transcript keeps running while the operator reviews suggestions. A human decides what to keep.',
     nodes:[
-      {id:'input',col:0,row:0.24,icon:'wave',kind:'Transcript.vue',name:'Capture and notes',
+      {id:'input',col:0,row:0,icon:'wave',kind:'Transcript.vue',name:'Capture and notes',
         text:'Adds timed speech or typed notes to the same transcript.',
         detail:'Corrections keep the original turn positions. Adjacent turns with the same resolved speaker and source can share a paragraph. Unknown turns and notes stay separate.',to:'capture',files:['src/Transcript.vue','src/audio.ts']},
-      {id:'request',col:0,row:1.76,icon:'chat',kind:'Desk.vue',name:'Claude review',
+      {id:'fix',col:0,row:1,icon:'check',kind:'LocalCorrections.vue',name:'Corrections',
+        text:'Reviews local or Claude suggestions in private.',
+        detail:'The operator can edit replacements, choose repeated occurrences and manage dictionary rules. Accepting updates one turn without rewriting earlier reviews or approving a design change.',to:'corrections',files:['src/LocalCorrections.vue','src/useCorrections.ts']},
+      {id:'request',col:0,row:2,icon:'chat',kind:'Desk.vue',name:'Claude review',
         text:'Prepares a request and keeps the completed reply in History.',
-        detail:'Checkpoints and engineering questions share one request path. A review can have pending edits. The operator can close it and come back later.',to:'code',files:['src/Desk.vue']},
-      {id:'state',col:1,row:0.24,icon:'repo',kind:'Session · session.ts',name:'Meeting state',
-        text:'Owns transcript lines, names, reviews and decisions.',
+        detail:'Checkpoints and questions have separate Claude model preferences but share one conversation by default. A review can have pending edits. The operator can close it and come back later.',to:'code',files:['src/Desk.vue']},
+      {id:'state',col:1,row:1,icon:'repo',kind:'Session · session.ts',name:'Meeting state',
+        text:'Stores turns, model choices, reviews and decisions.',
         detail:'App.vue persists the active session along with earlier sessions. The user can switch after capture, transcription and review finish. Each switch remounts the desk and clears the wall.',files:['src/session.ts','src/App.vue']},
-      {id:'review',col:1,row:1.76,icon:'check',kind:'DesignReview.vue',name:'Review changes',
+      {id:'review',col:1,row:2,icon:'check',kind:'DesignReview.vue',name:'Review changes',
         text:'Checks sources and asks the operator which edits to apply.',
         detail:'Conflicting items cannot be applied. Edited wording and selections persist with the pending review. A rejected proposal leaves the working design alone.',to:'design',files:['src/DesignReview.vue','src/challenge.ts']},
-      {id:'editor',col:2,row:1.76,icon:'doc',kind:'Design.vue',name:'Working design',
+      {id:'editor',col:2,row:2,icon:'doc',kind:'Design.vue',name:'Working design',
         text:'Combines reviewed proposals and manual edits in one log.',
         detail:'Each change stores before and after values against an item ID. Restoring an earlier version appends a revision. Decisions stay in their own list.',files:['src/design.ts','src/Design.vue'],related:'design'},
-      {id:'board',col:2,row:0.24,icon:'screen',kind:'board.ts',name:'Board selection',
+      {id:'board',col:2,row:1,icon:'screen',kind:'board.ts',name:'Board selection',
         text:'Chooses the proposal and discussion points to display.',
         detail:'Both windows render Board.vue from the same fields. The operator can publish this view independently of capture and Claude.',to:'projector',files:['src/board.ts','src/Board.vue']}
     ],
-    edges:[['input','state','Turns'],['state','board','Topic and log'],['request','review','Suggestions'],['review','editor','Chosen edits'],['editor','board','Saved items'],['request','state','History']]
+    edges:[['input','state','Turns'],['fix','state','Accepted text'],['state','board','Topic and log'],['request','review','Suggestions'],['review','editor','Chosen edits'],['editor','board','Saved items'],['request','state','History']]
   },
   server:{
     title:'Local server',level:'C4 · Level 3',parent:'container',icon:'gateway',
-    summary:'Node checks requests at the loopback boundary. Capture, speech and Claude have separate lifetimes.',
+    summary:'Node validates loopback requests. Recording, corrections and design reviews can run independently.',
     nodes:[
       {id:'http',col:0,row:1,icon:'network',kind:'server.ts',name:'Request checks',
         text:'Checks the Host, POST origin and X-Mobber header.',
@@ -323,21 +332,27 @@ const DIAGRAMS = {
         detail:'The server allows the index, microphone worklet, icon and built assets. The URL fragment that selects the projector remains in the browser.',files:['server.ts','src/main.ts']},
       {id:'speech',col:1,row:1,icon:'wave',kind:'speech.ts',name:'Speech bridge',
         text:'Writes one base64 clip to stdin and reads a JSON line.',
-        detail:'POST /speech and POST /speakers share the same serial bridge. X-Session selects the meeting. X-Source distinguishes microphone and playback. The bridge rejects simultaneous clips and stops a worker after a 90-second timeout.',to:'speech',files:['speech.ts',worker]},
+        detail:'POST /speech and POST /speakers share the same serial bridge. X-Session selects the meeting. X-Source distinguishes microphone and playback. GET /speakers returns active introduction IDs for that session. Another session’s audio or worker exit clears them. The bridge rejects simultaneous clips and stops a worker after a 90-second timeout.',to:'speech',files:['speech.ts',worker]},
       {id:'capture',col:1,row:0,icon:'wave',kind:'POST /system-audio',name:'Playback stream',
         text:'Pipes one Core Audio helper’s stdout into the HTTP response.',
         detail:'A second active capture gets HTTP 409. On disconnect Node closes the pipe to the helper, which releases the private tap.',to:'capture',files:['server.ts',tap]},
-      {id:'speakers',col:2,row:1,icon:'person',kind:'GET /speakers',name:'Active voices',
-        text:'Returns enrolled IDs for the requested session only.',
-        detail:'The bridge tracks IDs after successful introductions. The browser resolves the names. Another session’s audio or a worker restart clears active recognition even though names still appear in saved turns.',files:['speech.ts','src/audio.ts']},
-      {id:'claude',col:1,row:2,icon:'chat',kind:'POST /checkpoint',name:'Claude bridge',
+      {id:'models',col:0,row:2,icon:'list',kind:'POST /models/…',name:'Model discovery',
+        text:'Lists Ollama and Claude models without meeting data.',
+        detail:'The operator window requests each list separately. Node caches successful results for five minutes and retains the previous list on a lookup failure.',to:'models',files:['discovery.ts','src/useModels.ts']},
+      {id:'requests',col:1,row:2,icon:'shield',kind:'server.ts',name:'Model selection',
+        text:'Checks explicit model IDs against the provider’s list.',
+        detail:'A correction request must match the selected route and an available model. Checkpoint and Ask Claude can omit the ID to follow the CLI default. An invalid choice returns HTTP 400.',files:['server.ts','discovery.ts'],related:'models'},
+      {id:'checks',col:2,row:1,icon:'check',kind:'POST /corrections…',name:'Correction checks',
+        text:'Runs one model call at a time, separate from reviews.',
+        detail:'The local route uses Ollama. The /claude suffix selects a fresh CLI request. A concurrent correction call reports busy. POST /corrections/stop cancels work for the matching owner UUID.',to:'corrections',files:['server.ts','inference.ts']},
+      {id:'claude',col:2,row:2,icon:'chat',kind:'POST /checkpoint',name:'Claude bridge',
         text:'Streams JSON events for one active review at a time.',
         detail:'The prompt limit is 200,000 characters. A second concurrent review gets HTTP 409. Closing the connection aborts the child process. Recording can continue while a request runs.',to:'code',files:['server.ts','claude.ts']},
       {id:'browser',col:2,row:0,icon:'box',kind:'audio.ts',name:'Frame buffer',
         text:'Reassembles stream chunks into 100 ms playback frames.',
         detail:'HTTP chunks can end partway through a float. The unpack generator retains partial bytes until there are 6,400 bytes in a frame.',files:['src/streams.ts','src/audio.ts']}
     ],
-    edges:[['http','files','GET'],['http','capture','Start'],['capture','browser','Binary stream'],['http','speech','PCM clips'],['speech','speakers','Enrolled IDs'],['http','claude','Prompt']]
+    edges:[['http','files','GET'],['http','capture','Start'],['capture','browser','Binary stream'],['http','speech','PCM clips'],['http','models','Lists'],['http','requests','Text'],['requests','checks','Excerpts'],['requests','claude','Prompt']]
   },
 speech:{
     title:'Speech worker',level:'C4 · Level 3',parent:'container',icon:'wave',
@@ -410,9 +425,68 @@ speech:{
         detail:'The server sends each input to the same Swift worker. Microphone and playback use separate speaker histories. The worker returns turns with clip-relative timestamps.',to:'speech',files:['speech.ts',worker]},
       {id:'turns',col:2,row:0.55,icon:'repo',kind:'session.turns',name:'Transcript order',
         text:'Sorts this window by time, then appends its turns.',
-        detail:'In a window starting at 60 s, playback at +1 s comes before a mic turn at +4 s even if the mic request finished first. Earlier turns keep their line numbers for citations. The UI may group adjacent turns without merging the underlying records.',files:['src/audio.ts','src/session.ts'],related:'code'}
+        detail:'In a window starting at 60 s, playback at +1 s comes before a mic turn at +4 s even if the mic request finished first. Earlier turns keep their line numbers for citations. The UI may group adjacent turns without merging the underlying records.',files:['src/audio.ts','src/session.ts'],related:'corrections'}
     ],
     edges:[['mic','buffer','Mic frames'],['call','buffer','Call frames'],['buffer','queue','Aligned clips'],['queue','speech','PCM'],['speech','turns','Timed turns']]
+  },
+  models:{
+    title:'Model choices',level:'Walkthrough',icon:'list',
+    summary:'Discovery sends no meeting text. The session remembers a separate model for Corrections, Checkpoint and Ask Claude.',
+    nodes:[
+      {id:'window',col:0,row:0,icon:'box',kind:'useModels.ts',name:'Operator window',
+        text:'Requests both lists on startup and when focus returns.',
+        detail:'The operator app sends two empty POST requests. Each list loads independently. Opening a menu or choosing a model sends no meeting content and runs no inference.',files:['src/App.vue','src/useModels.ts']},
+      {id:'cache',col:0,row:1,icon:'clock',kind:'discovery.ts',name:'Server cache',
+        text:'Reuses each provider’s list for five minutes.',
+        detail:'Concurrent lookups share one request per provider. On failure Node keeps the previous list, or an empty list on first use, and allows a retry after 30 seconds. A successful empty response clears the old list.',files:['discovery.ts','server.ts']},
+      {id:'local',col:1,row:0,icon:'shield',kind:'POST /models/local',name:'Installed Ollama tags',
+        text:'Reads local tags from a temporary private process.',
+        detail:'Node starts ollama serve on loopback with cloud disabled, reads /api/tags and stops the process. It filters out cloud tags and remote manifests. Install a model separately with ollama pull.',files:['inference.ts','test/models.test.ts']},
+      {id:'cli',col:1,row:2,icon:'chat',kind:'POST /models/claude',name:'Claude Code account',
+        text:'Asks the signed-in CLI for models and its default.',
+        detail:'After checking the subscription, Node sends an initialize control request without a user prompt. It returns unique model IDs and, when available, the default ID in X-Default-Model. Account details stay out of the response.',files:['claude.ts','test/models.test.ts']},
+      {id:'picker',col:2,row:1,icon:'list',kind:'models.ts',name:'Model menus',
+        text:'Show short names and keep unavailable selections.',
+        detail:'The menus display friendly names but store full IDs. An unavailable choice blocks that action until the model returns or the operator picks another. Node checks explicit IDs against the provider list. There is no automatic fallback.',files:['src/models.ts','src/useModels.ts','discovery.ts']},
+      {id:'checks',col:2,row:0,icon:'check',kind:'LocalCorrections.vue',name:'Corrections',
+        text:'Choose a local tag or a specific Claude model.',
+        detail:'Checks start off. Qwen 3.5 9B is preferred when installed. The shield beside the selected model means the check runs locally. Changing the model cancels work and switches off automatic checks.',to:'corrections',files:['src/LocalCorrections.vue','src/useCorrections.ts']},
+      {id:'desk',col:2,row:2,icon:'chat',kind:'Desk.vue',name:'Checkpoint and Ask',
+        text:'Choose Claude separately for each action.',
+        detail:'Default follows the signed-in CLI and omits --model. The menu shows the default family when known. Checkpoint and Ask Claude can use different models and still resume the same conversation. Shortcuts and follow-ups use the Ask choice.',to:'code',files:['src/Desk.vue','src/session.ts']}
+    ],
+    edges:[['window','cache','Empty POSTs'],['cache','local','List tags'],['cache','cli','Initialise'],['local','picker','Local IDs'],['cli','picker','Claude IDs'],['picker','checks','Either'],['picker','desk','Claude only']]
+  },
+  corrections:{
+    title:'Corrections',level:'Walkthrough',icon:'check',
+    summary:'Choose one provider. A check can make several calls, but only the operator can change the transcript.',
+    nodes:[
+      {id:'timing',col:0,row:0,icon:'clock',kind:'useCorrections.ts',name:'One check or repeat',
+        text:'Refresh checks recent lines. The switch runs a timer.',
+        detail:'Checks start off and wait for pending speech. The timer runs about once a minute, even while paused. A one-off Claude request covers recent lines only. Recurring permission ends on reload, page exit, or a change of session, model or dictionary.',related:'models',files:['src/useCorrections.ts','src/LocalCorrections.vue']},
+      {id:'rules',col:0,row:2,icon:'db',kind:'Browser storage',name:'Dictionary',
+        text:'Prefers spellings, protects terms and blocks pairs.',
+        detail:'Session rules always apply. Personal and project dictionaries share short terms and counts across sessions in this browser when explicitly selected. A newly confirmed spelling can trigger a check of one earlier batch per pass. Changing dictionaries clears the queue and earlier checks.',files:['src/useCorrections.ts','src/corrections.ts']},
+      {id:'snapshot',col:0,row:1,icon:'doc',kind:'corrections.ts',name:'Numbered excerpt',
+        text:'Selects up to 48 lines and 16 rules within a byte limit.',
+        detail:'A recent check looks back three minutes from the latest turn. Typed notes count. A focused check of earlier text uses its own progress marker. The payload omits audio, speaker metadata, the design, decisions and checkpoint history.',files:['src/corrections.ts','server.ts']},
+      {id:'local',col:1,row:0,icon:'shield',kind:'On this Mac',name:'Ollama',
+        text:'Checks the excerpt locally with cloud access disabled.',
+        detail:'POST /corrections uses an installed model on private loopback. Node checks the loaded context and pauses for macOS memory pressure. A second reading can ask the model to focus on one line without showing the proposed answer.',files:['inference.ts','server.ts']},
+      {id:'remote',col:1,row:1,icon:'chat',kind:'Remote · Anthropic',name:'Claude Code',
+        text:'Sends text and selected rules using the subscription.',
+        detail:'POST /corrections/claude requires an explicit model. Each call starts fresh with tools and session persistence disabled. Claude may reread a shorter excerpt, then judge a proposed edit if it missed that line. Every call counts towards usage.',files:['claude.ts','inference.ts']},
+      {id:'verify',col:2,row:1,icon:'shield',kind:'inference.ts',name:'Evidence checks',
+        text:'Checks quoted words and labels the supporting evidence.',
+        detail:'For up to three edits, Mobber looks for the spelling in another line or the dictionary. Inferences from context are labelled. A conflicting second reading blocks the edit. The browser checks the live text, evidence, dismissals and all active rules again.',files:['inference.ts','src/corrections.ts','test/corrections.test.ts']},
+      {id:'review',col:2,row:2,icon:'check',kind:'LocalCorrections.vue',name:'Private review',
+        text:'Accept, edit or dismiss each proposed correction.',
+        detail:'For “Use the retry cue”, compare “The retry queue is busy” before accepting. Select individual occurrences if a term repeats. Accept updates one turn and records a preference. The original wording, line number, time and speaker survive.',files:['src/LocalCorrections.vue','src/session.ts']},
+      {id:'result',col:1,row:2,icon:'repo',kind:'session.ts',name:'Current wording',
+        text:'Updates one line for export and the next request.',
+        detail:'An accepted correction can invalidate a pending design citation. It never changes the design, projector, prior answers or checkpoint sent markers. The next question or checkpoint picks up the edited line under the same number.',related:'code',files:['src/session.ts','src/design.ts']}
+    ],
+    edges:[['timing','snapshot','Trigger'],['rules','snapshot','Rules'],['snapshot','local','Local check'],['snapshot','remote','Claude check'],['local','verify','Suggestions'],['remote','verify','Suggestions'],['verify','review','For review'],['review','result','Accept']]
   },
   code:{
     title:'Claude checkpoint',level:'Code path',icon:'chat',
@@ -422,8 +496,8 @@ speech:{
         text:'Captures the design, topic, decisions and relevant lines.',
         detail:'Continuation sends new or corrected lines and a Claude conversation ID. Starting fresh with the design omits older unchanged lines and records those omissions for citation checks. A full restart sends all lines. The first successful fresh reply becomes the active thread.',files:['src/session.ts','test/session.test.ts']},
       {id:'submit',col:1,row:0.22,icon:'gateway',kind:'Desk.vue · run',name:'Send to Claude',
-        text:'POSTs the prompt with an optional resume ID to Node.',
-        detail:'Only an explicit submit starts a request. The action selects the task. Challenge also selects a dedicated output schema. Recording can continue while the snapshot is in flight.',files:['src/Desk.vue','server.ts']},
+        text:'Sends the prompt, optional model and resume ID to Node.',
+        detail:'Send to Claude submits the previewed context. Checkpoint and Ask Claude remember separate models. Shortcuts and follow-ups use the Ask model. Changing models preserves the conversation. Advanced context can start a new one.',related:'models',files:['src/Desk.vue','server.ts']},
       {id:'cli',col:2,row:0.22,icon:'chat',kind:'claude.ts · checkpoint',name:'Claude Code',
         text:'Checks subscription login and starts a tool-free CLI call.',
         detail:'Node removes API-key environment overrides, verifies first-party subscription auth and runs claude --print with tools disabled. It sends the prompt on stdin and supplies the structured output schema. The child has a three-minute timeout.',files:['claude.ts']},
@@ -487,7 +561,7 @@ const role = {person:'person',wave:'audio',db:'data',repo:'data',chat:'external'
 const groups = [
   ['Overview', ['context','container','deployment']],
   ['Components', ['component','server','speech','projector']],
-  ['Walkthroughs', ['capture','code','design']]
+  ['Walkthroughs', ['capture','models','corrections','code','design']]
 ];
 const pages = Object.keys(DIAGRAMS);
 let activeScene = null;
