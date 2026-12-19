@@ -4,6 +4,7 @@ import { ChevronDown, Download, Monitor, MonitorOff, Plus, X } from '@lucide/vue
 import Board from './Board.vue';
 import { boardFor, exampleSession, roomKey, type Capture, type Room } from './board';
 import Desk from './Desk.vue';
+import { refreshModels } from './useModels';
 import { exportDesign } from './design';
 import { exportNotes, newSession, type Session, type Slide } from './session';
 
@@ -37,6 +38,8 @@ function clearRoom() {
   presenting.value = undefined;
 }
 clearRoom();
+refreshModels();
+window.addEventListener('focus', refreshModels);
 window.addEventListener('pagehide', clearRoom);
 
 watchEffect(() => {

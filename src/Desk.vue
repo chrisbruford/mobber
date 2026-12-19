@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { AudioLines, Check, ChevronRight, CircleCheck, ClipboardList, CodeXml, FilePenLine, FileText, History, ListFilter, MessageSquare, MonitorUp, Plus, ScanSearch, Send, Square, X } from '@lucide/vue';
-import { claudeModels } from './models';
+import { modelName } from './models';
+import { claudeDefaultLabel, models } from './useModels';
 import { actions, finishReview, prepare, type Action, type Context, type Review, type Session, type Slide } from './session';
 import Design from './Design.vue';
 import Transcript from './Transcript.vue';
@@ -31,6 +32,7 @@ const selectedModel = computed({
   get:() => props.session[modelKey.value],
   set:value => { props.session[modelKey.value] = value; },
 });
+const missingModel = computed(() => selectedModel.value !== undefined && !models.claude?.includes(selectedModel.value));
 const drafts = ref({ checkpoint: '', question: '', followUp: '' });
 const parentReview = ref<Review>();
 const draft = computed(() => parentReview.value ? 'followUp' : action.value === 'Checkpoint' ? 'checkpoint' : 'question');
@@ -99,7 +101,7 @@ async function run() {
   const s = props.session;
   const snapshot = request.value;
   const { prompt, session } = snapshot;
-  if (running.value || (action.value === 'Ask Claude' && !focus.value.trim())) return;
+  if (running.value || missingModel.value || (action.value === 'Ask Claude' && !focus.value.trim())) return;
   running.value = true;
   emit('busy', true);
   error.value = '';
@@ -206,10 +208,13 @@ function showDesign() {
       </div>
       <div class="row model-choice">
         <select class="source" aria-label="Claude model" title="Claude model" v-model="selectedModel">
-          <option :value="undefined">Account default</option>
-          <option v-for="(label,id) in claudeModels" :key="id" :value="id">{{ label }}</option>
+          <option :value="undefined">{{ claudeDefaultLabel }}</option>
+          <option v-if="missingModel && selectedModel" :value="selectedModel" disabled>
+            {{ models.claude ? 'Unavailable · ' + modelName(selectedModel) : 'Finding models…' }}
+          </option>
+          <option v-for="id in models.claude" :key="id" :value="id" :title="id">{{ modelName(id) }}</option>
         </select>
-        <button class="primary send" :disabled="!focus.trim() && (action === 'Ask Claude' || (!session.turns.length && !session.topic && !session.decisions.length && !request.items.length))"><Send />Send to Claude</button>
+        <button class="primary send" :disabled="missingModel || !focus.trim() && (action === 'Ask Claude' || (!session.turns.length && !session.topic && !session.decisions.length && !request.items.length))"><Send />Send to Claude</button>
       </div>
     </form>
     <Design ref="design" v-else-if="mode === 'design'" :session @review="proposed = $event"

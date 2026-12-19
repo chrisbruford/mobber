@@ -8,7 +8,7 @@ Three records answer different questions. A **review** records what Claude retur
 
 **Checkpoint** and **Ask Claude** use [`Desk.vue`](../src/Desk.vue) and the same `POST /checkpoint` route. The action selects the instructions in [`session.ts`](../src/session.ts). A checkpoint asks for a short recap. Challenge, Summarise, Prototype, Draft ADR and free-form questions can all run independently. **Send to Claude** submits the request.
 
-The session remembers `checkpointModel` and `askModel` separately. The shortcuts use `askModel`. Switching models preserves the conversation unless the operator requests a fresh start. [Transcript corrections](README.md#local-http-contract) have their own selection and never resume this conversation. See [Adding a model](README.md#adding-a-model) for the shared model list.
+The session remembers `checkpointModel` and `askModel` separately. The shortcuts use `askModel`. Switching models preserves the conversation unless the operator requests a fresh start. [Transcript corrections](README.md#local-http-contract) have their own selection and never resume this conversation. See [Adding a model](README.md#adding-a-model) for how the CLI supplies the model list and how Mobber handles a missing model.
 
 ```mermaid
 sequenceDiagram

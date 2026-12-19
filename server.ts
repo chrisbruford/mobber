@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { infer, requestBody, stopInference } from './inference.ts';
-import { correctionModel, isClaudeModel } from './src/models.ts';
-import { checkpoint } from './claude.ts';
+import { discoverLocal, infer, requestBody, stopInference } from './inference.ts';
+import { cachedModels, correctionModel } from './discovery.ts';
+import { isClaudeModel } from './src/models.ts';
+import { checkpoint, discoverClaude } from './claude.ts';
 import { introducedSpeakers, transcribe } from './speech.ts';
 
 const host = '127.0.0.1';
@@ -11,6 +12,8 @@ const port = Number(process.env.PORT || 4317);
 const address = host + ':' + port;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const types: Record<string,string> = { js:'text/javascript', css:'text/css', html:'text/html', svg:'image/svg+xml' };
+const localModels = cachedModels(discoverLocal);
+const claudeModels = cachedModels(discoverClaude);
 let reviewing = false;
 let capturing = false;
 
@@ -60,6 +63,12 @@ createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks);
+    if (path === '/models/local' || path === '/models/claude') {
+      if (body.length) return fail(400, 'Model discovery takes no input.');
+      const {ids,defaultId} = await (path === '/models/local' ? localModels() : claudeModels());
+      if (defaultId) res.setHeader('X-Default-Model',defaultId);
+      return res.end(JSON.stringify(ids));
+    }
     if (path === '/system-audio') {
       const id = req.headers['x-session'];
       if (body.length || typeof id !== 'string' || !uuid.test(id)) return fail(400, 'Invalid system audio request.');
@@ -107,7 +116,9 @@ createServer(async (req, res) => {
         stopInference(owner);
         return res.end('{}');
       }
-      const model = correctionModel(path === '/corrections/claude',req.headers['x-model']);
+      const remote = path === '/corrections/claude';
+      const {ids} = await (remote ? claudeModels() : localModels());
+      const model = correctionModel(ids,remote,req.headers['x-model']);
       if (!model) return fail(400, 'Invalid correction model.');
       const check = requestBody(JSON.parse(body.toString()), model);
       if (!check) return fail(400, 'Invalid correction check.');
@@ -119,9 +130,12 @@ createServer(async (req, res) => {
       return;
     }
     if (path !== '/checkpoint') return fail(404, 'Not found');
-    if (reviewing) return fail(409, 'A checkpoint is already running.');
     const { prompt, session, challenge, model } = JSON.parse(body.toString()) ?? {};
-    if (model !== undefined && !isClaudeModel(model)) return fail(400, 'Invalid Claude model.');
+    if (model !== undefined && (!isClaudeModel(model) || !(await claudeModels()).ids.includes(model))) {
+      return fail(400, 'Claude model unavailable. Choose another model.');
+    }
+    if (res.destroyed) return;
+    if (reviewing) return fail(409, 'A checkpoint is already running.');
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 200000 ||
         (session !== undefined && (typeof session !== 'string' || !uuid.test(session)))) {
       return fail(400, 'Invalid checkpoint or too much text for one checkpoint.');

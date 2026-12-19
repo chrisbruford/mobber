@@ -89,9 +89,9 @@ pnpm start
 
 In a new session, select **Try a sample discussion → Checkpoint → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply and any proposed design changes appear in the operator window. Mobber uses the signed-in subscription and requires no API key. Use a recent Claude Code release with structured output support. We tested with 2.1.350.
 
-**Checkpoint** and **Ask Claude** each have a **Claude model** menu. Both start on **Account default**, which lets Claude Code choose as before. Pick Haiku, Sonnet or Opus to override either one for this session. The Ask setting also covers the shortcuts and follow-up questions. Changing models keeps the current conversation. Use **Advanced context** for a fresh start.
+**Checkpoint** and **Ask Claude** each have a **Claude model** menu. Both start on **Default**. When Claude Code reports the default model, its family appears in brackets, for example **Default (Sonnet)**. Leave this selected to follow changes to your account default. Choose a model reported by your signed-in Claude Code CLI to override either one for this session. The Ask setting also covers the shortcuts and follow-up questions. Changing models keeps the current conversation. Use **Advanced context** for a fresh start.
 
-Mobber ships a fixed list of models. The menus do not check which models your subscription includes or which Ollama models you have installed. See [Adding a model](docs/README.md#adding-a-model) to extend the list.
+Mobber checks Claude Code and Ollama in the background when you open or return to the operator window. Discovery sends no meeting text and runs no inference. The server caches each list for five minutes. If a saved model disappears, Mobber keeps your choice and marks it unavailable. Pick another model or return to Mobber after restoring it. See [Adding a model](docs/README.md#adding-a-model) for setup and compatibility checks.
 
 ### 5. Enable transcript corrections (optional)
 
@@ -107,7 +107,7 @@ The **Corrections** bar sits beneath the recording controls. Pick a model on the
 ollama pull qwen3.5:9b
 ```
 
-You can also choose `qwen3.5:4b`, `qwen4:35b-a3b` or `qwen4:35b-a3b-nvfp4`. Pull the chosen model first. Mobber starts a private loopback Ollama process with cloud disabled and never downloads models. Speech and Qwen share memory. Local checks wait for transcription and pause under macOS memory pressure.
+The picker lists local Ollama tags installed on this Mac, including alternatives such as `qwen3.5:4b`. If the default is missing, choose an installed model or pull it first. Mobber starts a private loopback Ollama process with cloud disabled and never downloads models. Speech and local corrections share memory. Local checks wait for transcription and pause under macOS memory pressure.
 
 The switch setting persists for local models in this session. To rehearse, add “Put failed deliveries on the retry cue.” and “How long do deliveries stay in the retry queue?” as separate notes, then select refresh. If the model is unavailable, fix the setup and select refresh again.
 
@@ -124,7 +124,7 @@ Claude checks send numbered transcript excerpts, selected dictionary terms and f
 5. While enabled, a newly accepted spelling or protected term can trigger a review of earlier lines. For a name the dictionary already knows, a newly accepted correction triggers a search for that specific substitution. Mobber works backwards through one small batch per check, giving recent speech priority. It can continue while recording is paused. Every proposed change still needs your approval.
 6. Switching off cancels work and releases the local model if running. You can still review queued suggestions and edit the transcript. Only accepted wording goes into exports and future submitted checkpoints. The projector never shows the review queue or dictionary.
 
-This is an experiment in English technical vocabulary. Both models can miss mistakes or confuse distinct products. Check the wording before accepting, especially names, quantities and commitments. See the [implementation and verification notes](local-corrections-plan.md).
+This is an experiment in English technical vocabulary. Models can miss mistakes or confuse distinct products. Check the wording before accepting, especially names, quantities and commitments. See the [implementation and verification notes](local-corrections-plan.md).
 
 ## Troubleshooting
 

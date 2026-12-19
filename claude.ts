@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { maxItemLength, sectionKeys } from './src/design.ts';
-import type { ClaudeModel } from './src/models.ts';
+import { isClaudeModel, type ClaudeModel } from './src/models.ts';
 import { parseChallenges } from './src/challenge.ts';
 
 function instructions(challenge: boolean) {
@@ -100,6 +100,35 @@ async function startClaude(args: string[], prompt: string, signal: AbortSignal, 
   child.stdin.on('error', () => child.kill());
   child.stdin.end(prompt);
   return { child, exited };
+}
+
+// Ignore other control messages and keep account metadata inside the CLI boundary.
+export function claudeModelList(message: {type?:string; response?:{subtype?:string; request_id?:string; response?:{models?:unknown}}}) {
+  const result = message?.response;
+  if (message?.type !== 'control_response' || result?.request_id !== 'models' || result.subtype !== 'success') return;
+  const models = result.response?.models;
+  if (!Array.isArray(models)) return;
+  const ids = models.map(m => m?.resolvedModel ?? m?.value).filter(isClaudeModel);
+  if (models.length && !ids.length) return;
+  const defaultId = models.find(m => m?.value === 'default')?.resolvedModel;
+  const unique = [...new Set(ids)];
+  return isClaudeModel(defaultId) ? {ids:unique,defaultId} : {ids:unique};
+}
+
+export async function discoverClaude() {
+  const args = [...safeArgs(),'--no-session-persistence','--input-format','stream-json','--output-format','stream-json','--verbose'];
+  const init = {type:'control_request',request_id:'models',request:{subtype:'initialize'}};
+  const { child, exited } = await startClaude(args,JSON.stringify(init)+'\n',AbortSignal.timeout(10000),10000);
+  try {
+    let models;
+    for await (const line of createInterface({input:child.stdout})) {
+      if (line.trim()) models ??= claudeModelList(JSON.parse(line));
+    }
+    if (await exited === 0 && models) return models;
+    throw Error('Claude model discovery unavailable.');
+  } finally {
+    if (child.exitCode === null) child.kill();
+  }
 }
 
 export async function claudeCorrection(model: ClaudeModel, system: string, data: string, schema: object, signal: AbortSignal) {

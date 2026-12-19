@@ -144,7 +144,7 @@ let runner: {owner:string; model:CorrectionModel; child:ChildProcess; url:Promis
 let idle: NodeJS.Timeout | undefined;
 let active: { owner:string; job:AbortController } | undefined;
 
-function start(owner: string, model: CorrectionModel) {
+function startOllama() {
   const child = spawn('ollama',['serve'], {
     env:{...process.env, OLLAMA_NO_CLOUD:'1', OLLAMA_NUM_PARALLEL:'1', OLLAMA_CONTEXT_LENGTH:String(context), OLLAMA_HOST:'127.0.0.1:0'},
     stdio:['ignore','ignore','pipe'],
@@ -161,7 +161,27 @@ function start(owner: string, model: CorrectionModel) {
       if (listening) resolve('http://127.0.0.1:' + listening[1]);
     });
   });
-  return {owner,model,child,url,checks:0};
+  return {child,url};
+}
+
+export function localIds(data: {models?:unknown}) {
+  if (!Array.isArray(data?.models)) throw Error('Invalid Ollama model list');
+  return data.models.filter(m => !m?.remote_host && !m?.remote_model &&
+    typeof m?.name === 'string' && /^[a-z0-9][a-z0-9._/-]*:[a-z0-9][a-z0-9._-]*$/i.test(m.name) &&
+    !/[:-]cloud$/i.test(m.name)).map((m):string => m.name);
+}
+
+export async function discoverLocal() {
+  const {child,url} = startOllama();
+  const timer = setTimeout(() => child.kill(),5000);
+  try {
+    const res = await fetch(await url + '/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)});
+    if (!res.ok) throw Error('Ollama model discovery unavailable.');
+    return {ids:localIds(await res.json())};
+  } finally {
+    clearTimeout(timer);
+    child.kill();
+  }
 }
 
 export function stopInference(owner?: string) {
@@ -212,7 +232,7 @@ async function ask(owner: string, body: RequestBody, signal: AbortSignal) {
       runner.child.kill();
       runner = undefined;
     }
-    const current = runner ??= start(owner,model);
+    const current = runner ??= {owner,model,...startOllama(),checks:0};
     const url = await Promise.race([current.url,new Promise<never>((_,reject) => {
       job.signal.addEventListener('abort',() => reject(new Error('Cancelled')), {once:true});
     })]);
