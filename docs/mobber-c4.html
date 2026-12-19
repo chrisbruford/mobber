@@ -220,7 +220,7 @@ const DIAGRAMS = {
         detail:'The projector is a read-only window on the same laptop. To include remote participants, share that window through the call application. The team can see whether recording is active.', related:'projector', files:['src/Projector.vue']},
       {id:'claude',col:2,row:1.76,icon:'chat',kind:'External service',name:'Claude',
         text:'Reviews the design and selected transcript text on request.',
-        detail:'The local Claude Code CLI sends the prompt to Anthropic using the signed-in subscription. Audio stays on the Mac. Returning a proposal does not change the design or approve a decision.', related:'code', files:['claude.ts']}
+        detail:'The local Claude Code CLI uses the signed-in subscription. The operator can also request transcript corrections once or every minute. Audio stays on the Mac. Returning a proposal does not change the design or approve a decision.', related:'code', files:['claude.ts','src/models.ts']}
     ],
     edges:[
       ['operator','mobber','Directs session'], ['audio','mobber','Speech'],
@@ -242,7 +242,7 @@ const DIAGRAMS = {
         detail:'A second window renders a live board or a fixed slide. It rereads the room key when another window on the same origin changes storage.',to:'projector',files:['src/Projector.vue']},
       {id:'node',col:1,row:1,icon:'gateway',kind:'Node.js · HTTP',name:'Local server',
         text:'Serves the app and delegates work to local processes.',
-        detail:'The server owns process lifetimes. Transcript edits, the design and its revision log live in the browser.',to:'server',files:['server.ts']},
+        detail:'The server owns process lifetimes, including a private Ollama runner for optional local corrections. Transcript edits, the design and its revision log live in the browser.',to:'server',files:['server.ts','inference.ts']},
       {id:'tap',col:2,row:0,icon:'wave',kind:'Swift · Core Audio',name:'System audio tap',
         text:'Streams Mac playback to the browser as mono audio.',
         detail:'MobberSystemAudio runs only during system capture. Its Core Audio tap leaves sound audible. Node relays samples to the browser and closes the helper’s input pipe when capture ends.',to:'capture',files:[tap,'server.ts']},
@@ -251,7 +251,7 @@ const DIAGRAMS = {
         detail:'A persistent process combines timed words with speaker activity. It keeps separate microphone and playback histories and reuses the loaded models.',to:'speech',files:[worker,'speech.ts']},
       {id:'cli',col:2,row:2,icon:'chat',kind:'External CLI',name:'Claude Code',
         text:'Sends text to Anthropic and streams a structured reply.',
-        detail:'Node checks the subscription and starts a restricted, tool-free command. The request can resume a previous conversation. The CLI keeps its own history.',to:'code',files:['claude.ts']}
+        detail:'Node checks the subscription and starts a restricted, tool-free command. Questions and checkpoints can resume a previous conversation. Correction calls start fresh with session persistence disabled.',to:'code',files:['claude.ts']}
     ],
     edges:[
       ['ui','storage','Saves JSON'], ['storage','room','Room updates'], ['ui','node','Local HTTP'],
@@ -260,7 +260,7 @@ const DIAGRAMS = {
   },
   deployment:{
     title:'Deployment',level:'Runtime',icon:'cloud',
-    summary:'After setup, capture and editing run locally. Only a submitted Claude request needs the remote service.',
+    summary:'Capture and editing run locally. Questions, checkpoints and optional Claude corrections use the remote service.',
     nodes:[
       {id:'windows',col:0,row:0,icon:'box',kind:'Browser',name:'Two Vue windows',
         text:'The operator and projector share one browser origin.',
@@ -282,7 +282,7 @@ const DIAGRAMS = {
         detail:'The server passes the text on stdin. Resume uses a conversation ID from the session, independently of the local meeting ID.',to:'code',files:['claude.ts']},
       {id:'remote',col:2,row:2,icon:'cloud',kind:'Remote service',name:'Anthropic',
         text:'Processes the prompt using the operator’s subscription.',
-        detail:'Text can include named speakers, the design, approved decisions and selected lines. Review the outgoing prompt in Preview text. No audio stream is sent to Claude.',files:['src/session.ts']}
+        detail:'Preview text shows outgoing questions and checkpoints. Optional Claude corrections send numbered text, selected dictionary terms and feedback rules. Audio stays on the Mac.',files:['src/session.ts','src/useCorrections.ts']}
     ],
     edges:[['windows','node','HTTP'],['build','windows','UI bundle'],['node','native','Starts'],['models','native','Loads locally'],['node','cli','Runs on send'],['cli','remote','Text only']]
   },

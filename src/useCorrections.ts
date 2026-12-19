@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
+import { defaultModel, isClaudeModel, type CorrectionModel } from './models';
 import { applyCorrection, editTurn, type Session } from './session';
 import { canOffer, finishCheck, learn, nextCheck, scheduleLookback, type Candidate, type Rule } from './corrections';
 
@@ -17,9 +18,28 @@ export function useCorrections(session: Session, pending: Ref<number>) {
     session.corrections ??= {};
     return session.corrections;
   }
+  // Remember the model, never an invitation to send future speech to Claude.
+  const recurringClaude = ref(false);
+  const model = computed({
+    get:() => session.corrections?.model ?? defaultModel,
+    set:(value:CorrectionModel) => {
+      if (value === model.value) return;
+      stop();
+      recurringClaude.value = false;
+      settings().enabled = false;
+      settings().model = value;
+      duration.value = 0;
+      status.value = 'ready';
+      message.value = '';
+    },
+  });
+  const remote = computed(() => isClaudeModel(model.value));
   const enabled = computed({
-    get:() => !!session.corrections?.enabled,
-    set:(value:boolean) => { settings().enabled = value; },
+    get:() => remote.value ? recurringClaude.value : !!session.corrections?.enabled,
+    set:(value:boolean) => {
+      if (remote.value) recurringClaude.value = value;
+      else settings().enabled = value;
+    },
   });
   const scope = computed(() => session.corrections?.book ?? '');
   const shared = computed(() => books.value.find(b => b.name === scope.value));
@@ -48,6 +68,7 @@ export function useCorrections(session: Session, pending: Ref<number>) {
   }
   function changeScope(name: string) {
     if (name && !books.value.some(b => b.name === name)) books.value.push({name,rules:[]});
+    recurringClaude.value = false;
     settings().book = name;
     resetReview();
   }
@@ -112,7 +133,7 @@ export function useCorrections(session: Session, pending: Ref<number>) {
   }
 
   async function check(force = false) {
-    if (!enabled.value || checking.value) return;
+    if ((!enabled.value && !force) || checking.value) return;
     if (pending.value) {
       waitingForSpeech = true;
       return;
@@ -121,12 +142,15 @@ export function useCorrections(session: Session, pending: Ref<number>) {
     try {
       for (const historical of [false,true]) {
         if (pending.value || job !== request) break;
+        // A one-off question covers recent speech only, even if local lookbacks are pending.
+        if (historical && force && (remote.value || !enabled.value)) break;
         const plan = nextCheck(session,rules.value,historical,force);
         if (!plan) continue;
         checking.value = true;
         used = true;
         message.value = '';
-        const res = await fetch('/corrections',{method:'POST',headers,signal:job.signal,
+        const res = await fetch(remote.value ? '/corrections/claude' : '/corrections',{
+          method:'POST',headers:{...headers,'X-Model':model.value},signal:job.signal,
           body:JSON.stringify(plan.snapshot)});
         if (!res.ok) throw Error();
         const result = await res.json();
@@ -148,6 +172,7 @@ export function useCorrections(session: Session, pending: Ref<number>) {
       if (job === request) {
         request = undefined;
         checking.value = false;
+        if (!enabled.value && !remote.value) stop();
       }
     }
   }
@@ -169,9 +194,16 @@ export function useCorrections(session: Session, pending: Ref<number>) {
       void check();
     }
   });
-  onMounted(() => window.addEventListener('pagehide',stop));
-  onBeforeUnmount(() => window.removeEventListener('pagehide',stop));
+  function leave() {
+    recurringClaude.value = false;
+    stop();
+  }
+  onMounted(() => window.addEventListener('pagehide',leave));
+  onBeforeUnmount(() => {
+    window.removeEventListener('pagehide',leave);
+    leave();
+  });
 
-  return {enabled,queue,status,checking,duration,check,decide,message,undo,
+  return {enabled,model,remote,queue,status,checking,duration,check,stop,decide,message,undo,
     books,scope,entries,changeScope,changeRule,storageError};
 }

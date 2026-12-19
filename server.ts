@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { infer, requestBody, stopInference } from './inference.ts';
+import { correctionModel, isClaudeModel } from './src/models.ts';
 import { checkpoint } from './claude.ts';
 import { introducedSpeakers, transcribe } from './speech.ts';
 
@@ -99,15 +100,17 @@ createServer(async (req, res) => {
       }
       return res.end(JSON.stringify(await transcribe(id, body, typeof speaker === 'string' ? speaker : undefined, source === 'call')));
     }
-    if (path === '/corrections' || path === '/corrections/stop') {
+    if (path === '/corrections' || path === '/corrections/claude' || path === '/corrections/stop') {
       const owner = req.headers['x-session'];
-      if (typeof owner !== 'string' || !uuid.test(owner) || body.length > 40000) return fail(400, 'Invalid local check.');
+      if (typeof owner !== 'string' || !uuid.test(owner) || body.length > 40000) return fail(400, 'Invalid correction check.');
       if (path === '/corrections/stop') {
         stopInference(owner);
         return res.end('{}');
       }
-      const check = requestBody(JSON.parse(body.toString()));
-      if (!check) return fail(400, 'Invalid local check.');
+      const model = correctionModel(path === '/corrections/claude',req.headers['x-model']);
+      if (!model) return fail(400, 'Invalid correction model.');
+      const check = requestBody(JSON.parse(body.toString()), model);
+      if (!check) return fail(400, 'Invalid correction check.');
       if (res.destroyed) return;
       const controller = new AbortController();
       res.on('close', () => controller.abort());
@@ -117,7 +120,8 @@ createServer(async (req, res) => {
     }
     if (path !== '/checkpoint') return fail(404, 'Not found');
     if (reviewing) return fail(409, 'A checkpoint is already running.');
-    const { prompt, session, challenge } = JSON.parse(body.toString()) ?? {};
+    const { prompt, session, challenge, model } = JSON.parse(body.toString()) ?? {};
+    if (model !== undefined && !isClaudeModel(model)) return fail(400, 'Invalid Claude model.');
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 200000 ||
         (session !== undefined && (typeof session !== 'string' || !uuid.test(session)))) {
       return fail(400, 'Invalid checkpoint or too much text for one checkpoint.');
@@ -127,7 +131,7 @@ createServer(async (req, res) => {
     res.on('close', () => controller.abort());
     res.setHeader('Content-Type', 'application/x-ndjson');
     try {
-      for await (const event of checkpoint(prompt, session, controller.signal, challenge === true)) res.write(JSON.stringify(event) + '\n');
+      for await (const event of checkpoint(prompt, session, controller.signal, challenge === true, model)) res.write(JSON.stringify(event) + '\n');
       res.end();
     } finally { reviewing = false; }
   } catch (error) {

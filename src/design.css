@@ -10,7 +10,9 @@
   flex: 1; overflow: auto; min-height: 0; scrollbar-width: thin;
   display: flex; flex-direction: column; gap: 16px; margin: -4px; padding: 4px;
 }
-.task .metadata, .task .send { flex: none }
+.task .metadata, .task .model-choice { flex: none }
+.model-choice select { align-self: stretch }
+.model-choice .send { flex: 1; padding-inline: 6px }
 .task-content > * { flex: none }
 .desk .task .follow-up textarea { height: 9em }
 .metadata strong { color: var(--ink) }
@@ -107,7 +109,7 @@ button.danger:hover:enabled { background: #86162c }
   .task .actions button { padding-block: 11px; gap: 6px }
   .task .actions { gap: 9px }
 }
-@media (min-width: 901px) and (max-height: 760px) {
+@media (min-width: 901px) and (max-height: 800px) {
   .desk .task, .desk .response { gap: 8px; padding-block: 12px }
   .desk .task-content { gap: 8px }
   .desk .task textarea { height: 58px; margin-top: 5px; padding-block: 6px }

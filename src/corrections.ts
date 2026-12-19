@@ -1,3 +1,4 @@
+import type { CorrectionModel } from './models.ts';
 import type { Session } from './session.ts';
 
 export interface Rule {
@@ -16,6 +17,7 @@ export interface Candidate {
 }
 export interface Corrections {
   enabled?: boolean;
+  model?: CorrectionModel;
   book?: string;
   rules?: Rule[];
   dismissed?: Candidate[];
@@ -59,7 +61,7 @@ export function positions(text: string, term: string) {
 }
 
 // Use the same whole-term boundaries for highlighting and editing.
-export function excerptParts({target,from}: Candidate) {
+export function excerptParts({target,from}: Pick<Candidate,'target'|'from'>) {
   const parts = [];
   let start = 0;
   for (const at of positions(target,from)) {
@@ -163,7 +165,7 @@ export function isProposal(item: unknown): item is Proposal {
     typeof p.from === 'string' && typeof p.to === 'string' && p.from.length <= 50 && p.to.length <= 50;
 }
 
-// Reconstruct all quotes from the snapshot. Qwen supplies only a span and references.
+// Reconstruct all quotes from the snapshot. The model supplies only a span and references.
 export function choices(check: Check, proposals: unknown) {
   const result: Candidate[] = [];
   if (!Array.isArray(proposals)) return result;

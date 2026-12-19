@@ -1,3 +1,4 @@
+import type { ClaudeModel } from './models.ts';
 import { canOffer, excerptParts, rejected, validPair, type Candidate, type Corrections, type Rule } from './corrections.ts';
 import { commitDesign, designItems, designMarkdown, parseSuggestions, plainText, type Revision, type Suggestion } from './design.ts';
 import { reviewText, type Challenge, type ChallengeState } from './challenge.ts';
@@ -35,6 +36,8 @@ export interface Session {
   decisions: string[];
   design?: Revision[];
   claude?: string;
+  askModel?: ClaudeModel;
+  checkpointModel?: ClaudeModel;
   omittedLines?: number[];
   corrections?: Corrections;
 }

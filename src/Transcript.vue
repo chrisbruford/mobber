@@ -277,7 +277,7 @@ watch([() => props.session.turns.length, pending], async () => {
     <p v-if="mode === 'call'"><strong>Your microphone stays off.</strong> To include your voice, choose <strong>{{ labels.both }}</strong>.</p>
     <p v-if="mode !== 'mic'">Mobber captures audio from <strong>all apps on this Mac</strong>, including notifications and other calls. It doesn’t notify participants. Pause Mobber when the meeting ends.</p>
     <p v-if="mode === 'both'"><strong>Muting your call leaves Mobber’s microphone on.</strong> Headphones help prevent echo.</p>
-    <p>Ask everyone first. Mobber processes audio on this Mac and discards it after transcription. Local corrections can check text on this Mac if enabled. Only submitted requests go to Claude.</p>
+    <p>Ask everyone first. Mobber processes audio on this Mac and discards it after transcription. Text goes to Anthropic when you submit a Claude request or enable recurring Claude corrections.</p>
     <div class="row">
       <button class="plain" @click="consent?.close()">Cancel</button>
       <button class="primary" @click="confirmRecording"><AudioLines v-if="mode === 'call'"/><Mic v-else/>{{ mode === 'mic' ? 'Start microphone' : 'Start recording' }}</button>

@@ -1,4 +1,4 @@
-import { verifyCitations, requestBody, selections } from '../inference.ts';
+import { verifyCitations, verifyCorrections, requestBody, selections } from '../inference.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newSession, prepare, exportNotes, applyCorrection, editTurn } from '../src/session.ts';
@@ -352,4 +352,63 @@ test('a genuinely new spelling can clarify an unfamiliar variant', () => {
   const plan = nextCheck(s,[pair],true)!;
   finishCheck(s,[pair],plan,[{line:1,from:'night jar',to:'NiteJar',source:0}]);
   assert.equal(s.corrections.queue?.[0]?.from,'night jar');
+});
+
+test('independent readings can quote different spans only for the same unambiguous edit', async () => {
+  const check = buildCheck(discussion('Before.', 'Use the retry cue.', 'Next.', 'The retry queue.'),[],1);
+  const edit = {...proposal,line:2,source:4};
+  const second = {...edit,from:'retry cue',to:'retry queue'};
+  assert.deepEqual(await verifyCitations(check,[edit],async () => [second]),[edit]);
+  assert.deepEqual(await verifyCitations(check,[edit],async () => [{...second,line:1}]),[]);
+  assert.deepEqual(await verifyCitations(check,[edit],async () => [{...second,to:'retry queue now'}]),[]);
+  const twice = buildCheck(discussion('Before.', 'Wait for a cue. Use the retry cue.', 'Next.', 'The retry queue.'),[],1);
+  assert.deepEqual(await verifyCitations(twice,[edit],async () => [second]),[]);
+});
+
+test('the local reread specifies the target and includes a cited spelling with different casing', async () => {
+  const check = buildCheck(discussion('Use the retry cue.', 'Okay.', 'Next.', 'The Queue is down.'),[],1);
+  const guess = {...proposal,source:4};
+  const result = await verifyCorrections(check,[guess],'qwen3.5:4b',async body => {
+    assert.equal(body.model,'qwen3.5:4b');
+    assert.deepEqual(JSON.parse(body.messages[1]!.content),{
+      lines:[check.lines[0],check.lines[1],check.lines[3]],target:1,
+    });
+    return [guess];
+  });
+  // The extra context helps the model, but a case variant is not an exact quotation.
+  assert.deepEqual(result,[{...guess,source:null}]);
+});
+
+test('Claude can judge a missed edit separately, but cannot override a conflicting reading', async () => {
+  const check = buildCheck(discussion('Use the retry cue.', 'Okay.', 'Next.', 'The Queue is down.'),[],1);
+  const guess = {...proposal,source:4};
+  let calls = 0;
+  assert.deepEqual(await verifyCorrections(check,[guess],'claude-haiku-5-5',async body => {
+    assert.equal(body.model,'claude-haiku-5-5');
+    const data = JSON.parse(body.messages[1]!.content);
+    if (++calls === 1) {
+      assert.deepEqual(data,{lines:check.lines.slice(0,2),checked:0,rules:[]});
+      return [];
+    }
+    assert.deepEqual(data,{lines:[check.lines[0],check.lines[1],check.lines[3]],proposal:{...guess,source:null}});
+    return [guess];
+  }),[{...guess,source:null}]);
+  assert.equal(calls,2);
+  assert.deepEqual(await verifyCorrections(check,[guess],'claude-haiku-5-5',async () => {
+    calls++;
+    return [{...guess,to:'queue now'}];
+  }),[]);
+  assert.equal(calls,3);
+  assert.equal(await verifyCorrections(check,[guess],'claude-haiku-5-5',async body =>
+    JSON.parse(body.messages[1]!.content).proposal ? undefined : []),undefined);
+  assert.deepEqual(await verifyCorrections({...check,rules:[{kind:'never',from:'cue',to:'queue'}]},[guess],
+    'claude-haiku-5-5',async () => assert.fail('blocked')),[]);
+});
+
+test('agreement allows capitalisation variants unless casing is the entire correction', async () => {
+  const check = buildCheck(discussion('Get hub runs tests.', 'GitHub is down.'),[],1);
+  const spelling = {line:1,from:'Get hub',to:'GitHub',source:2};
+  assert.deepEqual(await verifyCitations(check,[spelling],async () => [{...spelling,to:'Github'}]),[spelling]);
+  const acronym = {line:1,from:'hub',to:'HUB',source:null};
+  assert.deepEqual(await verifyCitations(check,[acronym],async () => [{...acronym,to:'Hub'}]),[]);
 });

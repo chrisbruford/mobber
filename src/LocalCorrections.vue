@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, toRef, watch } from 'vue';
-import { Check, ChevronRight, Pencil, SpellCheck, Undo2, X } from '@lucide/vue';
+import { Check, ChevronRight, LoaderCircle, Pencil, RefreshCw, ShieldCheck, SpellCheck, Undo2, X } from '@lucide/vue';
 import { timestamp, type Session } from './session';
 import { excerptParts, validPair, validTerm, type Rule } from './corrections';
+import { localModels, claudeModels, isClaudeModel } from './models';
 import { useCorrections } from './useCorrections';
 
 const props = defineProps<{ session:Session; pending:number }>();
-const { enabled,queue,status,checking,duration,check,decide,message,undo,
+const { enabled,model,remote,queue,status,checking,duration,check,stop,decide,message,undo,
   books,scope,entries,changeScope,changeRule,storageError } = useCorrections(props.session,toRef(props,'pending'));
 const panel = ref<HTMLDialogElement>();
+const modelName = computed(() => isClaudeModel(model.value)
+  ? 'Claude ' + claudeModels[model.value] : localModels[model.value]);
 const item = computed(() => queue.value[0]);
-const state = computed(() => !enabled.value ? 'Off' : checking.value ? 'Checking…' :
-  props.pending ? 'Waiting for speech' : status.value === 'pressure' ? 'Memory pause' :
-    status.value === 'busy' ? 'Waiting' : status.value === 'unavailable' ? 'Unavailable' : 'On');
+const schedule = computed(() => remote.value
+  ? 'Ask Claude every minute, including earlier lines' : 'Check for corrections every minute on this Mac');
+const refresh = computed(() => checking.value ? 'Cancel check' : remote.value ? 'Ask Claude now' : 'Check now');
+const notice = computed(() => checking.value ? '' : status.value === 'unavailable' ? 'Check unavailable. Open Corrections for details.' :
+  status.value === 'pressure' ? 'Paused for memory pressure.' : status.value === 'busy' ? 'Another check is running.' : '');
 const editing = ref(false);
 const replacement = ref('');
 const invalid = ref(false);
@@ -55,32 +60,51 @@ function saveRule() {
 
 <template>
   <div class="local-strip">
-    <button class="local-switch" role="switch" aria-label="Local corrections" :aria-checked="enabled"
-      @click="enabled = !enabled"><i></i>Local corrections</button>
-    <button class="open-checks" aria-haspopup="dialog" aria-label="Review local corrections" @click="panel?.showModal()">
-      <span>{{ state }}</span>
-      <b v-if="queue.length">{{ queue.length }} to review</b>
-      <ChevronRight/>
+    <button class="local-switch" role="switch" :aria-checked="enabled" :aria-label="schedule" :title="schedule"
+      :aria-describedby="remote ? 'claude-checks' : undefined" @click="enabled = !enabled"><i></i></button>
+    <button class="open-checks" aria-haspopup="dialog" title="Review corrections and edit dictionary"
+      :aria-label="`Review ${remote ? 'Claude' : 'local'} corrections, ${queue.length} to review`"
+      @click="panel?.showModal()">
+      Corrections<b v-if="queue.length">{{ queue.length }}</b><ChevronRight v-else/>
     </button>
+    <button class="refresh-check" :aria-label="refresh" :title="refresh"
+      :aria-describedby="remote ? 'claude-checks' : undefined" :disabled="!checking && (!!pending || !session.turns.length)"
+      @click="checking ? stop() : check(true)">
+      <LoaderCircle v-if="checking"/><RefreshCw v-else/>
+    </button>
+    <label class="correction-model">
+      <ShieldCheck v-if="!remote && modelName"/>
+      <select class="source" v-model="model" aria-label="Correction model" :title="modelName">
+        <optgroup label="On this Mac · Ollama">
+          <option v-for="(label,id) in localModels" :key="id" :value="id">{{ label }}</option>
+        </optgroup>
+        <optgroup label="Remote · Anthropic">
+          <option v-for="(label,id) in claudeModels" :key="id" :value="id">Claude {{ label }}</option>
+        </optgroup>
+      </select>
+    </label>
   </div>
+  <small v-if="remote" id="claude-checks" class="check-note">Checks send text and dictionary rules to Anthropic.</small>
+  <small v-if="notice" class="check-note" role="status">{{ notice }}</small>
   <Teleport to="body">
   <dialog ref="panel" class="local-panel" aria-labelledby="corrections-title">
     <div class="row">
-      <h2 id="corrections-title"><SpellCheck/>Local corrections</h2>
+      <h2 id="corrections-title"><SpellCheck/>Transcript corrections</h2>
       <button class="icon" aria-label="Close corrections" @click="panel?.close()"><X/></button>
     </div>
     <div class="local-controls">
-      <div class="row">
-        <label class="check"><input v-model="enabled" type="checkbox">Check every minute</label>
-        <button class="plain" :disabled="!enabled || checking || !!pending || !session.turns.length" @click="check(true)">
-          {{ checking ? 'Checking…' : status === 'unavailable' ? 'Retry' : 'Check now' }}
-        </button>
-      </div>
-      <p>Qwen 3.5 9B checks recent speech on this Mac and revisits earlier lines when you confirm a spelling. You choose which edits to apply.</p>
-      <p v-if="enabled && status === 'unavailable'" role="alert">Local check unavailable. Install Ollama and run <code>ollama pull qwen3.5:9b</code>, then retry. Recording can continue.</p>
-      <p v-else-if="enabled && pending">Waiting for transcription to finish.</p>
-      <p v-else-if="enabled && status === 'pressure'">Paused for memory pressure. Mobber will retry pending checks when memory is available.</p>
-      <p v-else-if="enabled && status === 'busy'">Another check is running. Mobber will try again next minute.</p>
+      <p v-if="remote">Claude checks send recent text, selected dictionary terms and feedback to Anthropic. A check can use several requests on your subscription. Audio stays on this Mac.</p>
+      <p v-else>Checks run on this Mac. Confirming a spelling can trigger a review of earlier lines. You choose which edits to apply.</p>
+      <small v-if="remote">Recurring checks can also send earlier lines, even while paused. They stop when you switch models, dictionaries or sessions, or reload.</small>
+      <p v-if="status === 'unavailable'" role="alert">
+        <template v-if="remote">Claude check unavailable. Check your Claude Code sign-in and subscription limits, then ask again.</template>
+        <template v-else>Local check unavailable. Install Ollama and run <code>ollama pull {{ model }}</code>, then retry.</template>
+        Recording can continue.
+      </p>
+      <p v-else-if="checking">Checking…</p>
+      <p v-else-if="pending">Waiting for transcription to finish.</p>
+      <p v-else-if="status === 'pressure'">Paused for memory pressure. Try again when memory is available.</p>
+      <p v-else-if="status === 'busy'">Another check is running. Try again shortly.</p>
       <small v-if="duration">Last check took {{ (duration/1000).toFixed(1) }} s</small>
     </div>
 
@@ -109,7 +133,7 @@ function saveRule() {
       </div>
       <p v-if="item.source" class="evidence"><strong>Also heard on #{{ item.source }}</strong> {{ item.evidence }}</p>
       <p v-else-if="item.source === 0" class="evidence">Based on your local dictionary.</p>
-      <p v-else class="evidence">Inferred from context by Qwen. Check the wording before accepting.</p>
+      <p v-else class="evidence">Inferred from context. Check the wording before accepting.</p>
       <p v-if="invalid" role="alert">Choose a different term of up to 50 characters. Check blocked pairs or use the transcript editor for substantial changes.</p>
       <div class="row">
         <button class="primary" :disabled="repeated && !selected.length" @click="accept"><Check/>Accept</button>
@@ -168,16 +192,36 @@ function saveRule() {
 
 <style scoped>
 .local-strip, .replacement, .entry, .rule-fields { display:flex; align-items:center; gap:8px }
-.local-strip { border-top:1px solid #434c6a; margin:10px 0 -5px; padding-top:5px; justify-content:space-between; flex-wrap:wrap; gap:0 }
+.local-strip { border-top:1px solid #434c6a; margin:10px 0 -5px; padding-top:7px; gap:6px }
 .local-strip button { font-size:13px; padding:4px 0; min-height:30px; color:white; gap:6px }
-.local-strip button:hover { background:#414863 }
+.local-strip button:hover:enabled { background:#414863 }
 .local-switch i { border-radius:20px; padding:3px; width:28px; background:#77819e }
 .local-switch i::after { content:''; display:block; background:white; width:11px; height:11px; border-radius:50% }
 .local-switch[aria-checked=true] i { background:#147c70 }
 .local-switch[aria-checked=true] i::after { margin-left:auto }
-.open-checks span { color:#d4d9ef }
-.open-checks b { background:#d9fcf2; color:#105e52; border-radius:6px; padding:3px 6px; font-weight:600 }
-.open-checks svg { width:15px }
+.local-strip .open-checks { gap:3px; margin-right:auto }
+.open-checks b { background:#d9fcf2; color:#105e52; border-radius:6px; padding:2px 5px; font-size:12px }
+.local-strip svg { width:15px; height:15px }
+.refresh-check { min-width:30px }
+.correction-model { display:flex; flex:1; max-width:190px; min-width:0; align-items:center; position:relative }
+.correction-model svg { position:absolute; left:8px; pointer-events:none }
+.correction-model select { height:31px; padding:3px; font-size:13px; font-weight:430 }
+.correction-model svg + select { padding-left:26px }
+.check-note { display:block; margin-top:9px; font-size:12px; color:#d4d9ef }
+@media (prefers-reduced-motion: no-preference) {
+  .refresh-check .lucide-loader-circle { animation:rotate 1s linear infinite }
+}
+@keyframes rotate { to { transform:rotate(360deg) } }
+@container (max-width: 410px) {
+  .local-strip { gap:4px }
+  .correction-model select { font-size:12px }
+  .correction-model svg { left:5px }
+  .correction-model svg + select { padding-left:22px }
+}
+@container (max-width: 365px) {
+  .local-strip { flex-wrap:wrap }
+  .correction-model { flex-basis:160px; max-width:none }
+}
 .local-panel { width:min(92vw,550px); font-size:14px; overflow-wrap:anywhere }
 .local-panel p { font-size:14px }
 .local-controls { background:#f4f5fa; padding:10px 14px 14px; border-radius:12px }
