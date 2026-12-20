@@ -23,6 +23,38 @@ async function scene(name: string) {
   if (record) await pause(2600);
 }
 
+async function checkExampleLayout(layout: string) {
+  await browser('wait', '--fn', `document.querySelector('.board')?.dataset.layout === '${layout}'`);
+  const counts = await browser('eval', `[...document.querySelectorAll('.board-notes ul')].map(list => list.children.length)`);
+  assert.deepEqual(JSON.parse(counts), [5, 5, 5]);
+  assert.equal((await browser('eval', `[...document.querySelectorAll('.proposal, .board-notes ul')]
+    .every(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) &&
+    document.querySelector('.discussing').getBoundingClientRect().bottom <= innerHeight + 1`)).trim(), 'true',
+    `${layout} should fit the flow, all 15 highlights and the topic at 1280 × 720`);
+}
+
+async function resizeProposal(split: boolean) {
+  const divider = '.board-divider';
+  const rect = JSON.parse(await browser('eval', 'document.querySelector(".board-divider").getBoundingClientRect().toJSON()'));
+  const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+  await browser('mouse', 'move', String(x), String(y));
+  await browser('mouse', 'down', 'left');
+  await browser('mouse', 'move', String(x + (split ? 200 : 0)), String(y + (split ? 0 : 200)));
+  await browser('mouse', 'up', 'left');
+  assert.equal((await browser('get', 'attr', divider, 'aria-valuenow')).trim(), '65');
+  await browser('focus', divider);
+  await browser('press', split ? 'ArrowLeft' : 'ArrowUp');
+  assert.equal((await browser('get', 'attr', divider, 'aria-valuenow')).trim(), '63');
+  const ratio = split
+    ? 'document.querySelector(".proposal").clientWidth / document.querySelector(".board").clientWidth'
+    : 'document.querySelector(".proposal").clientHeight / document.querySelector(".discussing").offsetTop';
+  assert.equal((await browser('eval', `Math.round(100 * ${ratio})`)).trim(), '63');
+  await browser('tab', 't2');
+  await browser('wait', '--fn', `Math.round(100 * ${ratio}) === 63`);
+  assert.equal((await browser('get', 'count', divider)).trim(), '0');
+  await browser('tab', 't1');
+}
+
 const checks: string[] = [];
 const correctionRequests: {path?:string; model:unknown}[] = [];
 let claudeModels = ['claude-sonnet-5-5','claude-haiku-5-5','claude-fable-5-2'];
@@ -247,6 +279,21 @@ try {
   await scene('06-projector');
   await browser('tab', 't1');
   await browser('set', 'viewport', '1280', '720');
+  for (const layout of ['Split', 'Grid', 'Columns']) {
+    await click(layout + ' layout');
+    await checkExampleLayout(layout);
+    await scene('06-operator-' + layout);
+    await browser('tab', 't2');
+    await checkExampleLayout(layout);
+    await scene('06-projector-' + layout);
+    await browser('tab', 't1');
+    if (layout === 'Grid') assert.equal((await browser('get', 'count', '.board-divider')).trim(), '0');
+    else await resizeProposal(layout === 'Split');
+  }
+  await browser('press', 'Home');
+  assert.equal((await browser('get', 'attr', '.board-divider', 'aria-valuenow')).trim(), '30');
+  await click('Split layout');
+  assert.equal((await browser('get', 'attr', '.board-divider', 'aria-valuenow')).trim(), '63');
   await click('Edit discussion topic');
   await browser('fill', 'dialog[open] textarea', 'Private draft');
   assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.room")'), /Private draft/);

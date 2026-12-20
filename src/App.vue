@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, watchEffect } from 'vue';
-import { ChevronDown, Download, Monitor, MonitorOff, Plus, X } from '@lucide/vue';
+import { ChevronDown, Columns2, Columns3, Download, Grid2x2, Monitor, MonitorOff, Plus, X } from '@lucide/vue';
 import Board from './Board.vue';
 import { boardFor, exampleSession, roomKey, type Capture, type Room } from './board';
 import Desk from './Desk.vue';
@@ -14,7 +14,11 @@ if (!sessions.value.length) sessions.value.push(newSession());
 const session = computed(() => sessions.value[0]!);
 const dialog = ref<HTMLDialogElement>();
 const desk = ref<InstanceType<typeof Desk>>();
-const board = computed(() => boardFor(session.value));
+const layouts = { Split: Columns2, Grid: Grid2x2, Columns: Columns3 };
+const layout = ref<keyof typeof layouts>('Split');
+const sizes = ref({ Split: 45, Grid: 50, Columns: 37.5 });
+const content = computed(() => boardFor(session.value));
+const board = computed(() => ({ ...content.value, layout: layout.value, proposalSize: sizes.value[layout.value] }));
 const topicDialog = ref<HTMLDialogElement>();
 const topic = ref('');
 const presenting = ref<'board' | Slide>();
@@ -94,6 +98,14 @@ window.addEventListener('beforeunload', event => {
     <div class="brand"><img src="/mark.svg" alt="">Mobber</div>
     <button class="plain" aria-label="Switch or start a session" @click="dialog?.showModal()">Sessions<ChevronDown /></button>
     <div class="spacer"></div>
+    <div class="board-layout" :class="{ sharing: presenting }" role="group" aria-label="Board layout">
+      <button v-for="(icon, name) in layouts" :key="name" :aria-pressed="layout === name"
+        :aria-label="name + ' layout'" :title="name + ' layout'" @click="layout = name">
+        <component :is="icon"><path v-if="name === 'Split'" d="M12 12h9" /></component>
+        <span>{{ name }}</span>
+      </button>
+    </div>
+    <div class="spacer"></div>
     <button class="plain" aria-label="Export Markdown" title="Export Markdown" @click="download()"><Download /><span>Export</span></button>
     <button v-if="presenting" class="plain" @click="clearRoom"><MonitorOff />Clear screen</button>
     <button class="dark" @click="show('board')" title="Share the board and follow saved changes on the projector"><Monitor />
@@ -110,6 +122,7 @@ window.addEventListener('beforeunload', event => {
     </div>
     <div class="columns">
       <Board :board operator :reviewing :can-open-example="!busy" @example="switchTo('example')"
+        @resize="sizes[layout] = $event"
         @edit="desk?.editItem($event)" @decide="desk?.recordDecision()"
         @topic="topic = session.topic ?? ''; topicDialog?.showModal()" />
       <Desk ref="desk" :key="session.id" :session :save-failed @audio-busy="audioBusy = $event" @capture="capture = $event"
