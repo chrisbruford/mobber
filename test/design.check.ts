@@ -55,6 +55,8 @@ async function resizeProposal(split: boolean) {
   await browser('tab', 't1');
 }
 
+const requests: string[] = [];
+let setupAttempts = 0;
 const checks: string[] = [];
 const correctionRequests: {path?:string; model:unknown}[] = [];
 let claudeModels = ['claude-sonnet-5-5','claude-haiku-5-5','claude-fable-5-2'];
@@ -97,7 +99,17 @@ const challenge = {
 const server = await preview({
   configFile: false, build: { outDir: '.mobber/ui' }, preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'sample-discussion', configurePreviewServer({ middlewares }) {
-    middlewares.use('/models/local', (_req,res) => res.end(JSON.stringify(['qwen3.5:9b','qwen3.5:4b','team/reader:7b'])));
+    middlewares.use((req, _res, next) => {
+      if (req.method === 'POST' || req.url === '/speakers') requests.push(req.url!);
+      next();
+    });
+    middlewares.use('/setup', (req,res) => {
+      if (req.url === '/speech' && ++setupAttempts === 1) {
+        return res.end(JSON.stringify({supported:true,installed:true,progress:'Preparing sample files'}));
+      }
+      res.end(JSON.stringify({ supported:true, installed:true, ready:setupAttempts > 1, failed:setupAttempts === 1 }));
+    });
+    middlewares.use('/models/local', (_req,res) => res.end(JSON.stringify(setupAttempts ? ['qwen3.5:9b','qwen3.5:4b','team/reader:7b'] : [])));
     middlewares.use('/models/claude', (_req,res) => {
       if (claudeModels.includes('claude-haiku-5-5')) res.setHeader('X-Default-Model','claude-haiku-5-5');
       res.end(JSON.stringify(claudeModels));
@@ -164,7 +176,130 @@ try {
   if (record || shots) await mkdir(out, { recursive: true });
   await browser('open', server.resolvedUrls!.local[0]!);
   await browser('set', 'viewport', '1360', '860');
+  await browser('wait', '--text', 'Take the tour');
+  if (!record) {
+    await scene('00-welcome');
+    const saved = await browser('eval', 'localStorage.getItem("mobber.sessions.v1")');
+    async function tourCue(selector: string, animation = 'tour-pulse') {
+      const result = await browser('eval', `(() => {
+        const targets = [...document.querySelectorAll('button, textarea, .desk')]
+          .filter(el => getComputedStyle(el).getPropertyValue('--tour-ring') &&
+            !getComputedStyle(el.parentElement).getPropertyValue('--tour-ring'));
+        if (targets.length !== 1 || !targets[0].matches('${selector}')) return false;
+        const style = getComputedStyle(targets[0]);
+        return style.boxShadow !== 'none' && style.animationName === '${animation}';
+      })()`);
+      assert.equal(result.trim(), 'true', 'Only the next tour action should be highlighted: ' + selector);
+    }
+    await click('Take the tour');
+    await tourCue('.tour .primary');
+    await click('Next');
+    await tourCue('.bar .dark');
+    await click('Share live board');
+    await browser('tab', 't2');
+    await browser('wait', '--text', 'Event bus');
+    await browser('tab', 't1');
+    await tourCue('.proposal button');
+    const stillPulsing = await browser('eval', `(() => {
+      const button = document.querySelector('.proposal button');
+      const [pulse] = button.getAnimations();
+      if (!pulse) return false;
+      pulse.currentTime = 12000;
+      const shadow = getComputedStyle(button).boxShadow;
+      pulse.currentTime += 500;
+      return getComputedStyle(button).boxShadow !== shadow;
+    })()`);
+    assert.equal(stillPulsing.trim(), 'true', 'Edit flow should still pulse after time spent looking at the projector');
+    await scene('00-edit-flow');
+    await click('Edit flow');
+    await tourCue('dialog[open] textarea');
+    await browser('fill', 'dialog[open] textarea', 'Account service -> Event bus -> Billing, CRM, Reporting');
+    await tourCue('dialog[open] .primary');
+    await click('Save changes');
+    await tourCue('.tour .primary');
+    await browser('set', 'viewport', '1280', '720');
+    await click('Play discussion');
+    await tourCue('.desk');
+    const spoken = async () => JSON.parse(await browser('eval',
+      '[...document.querySelectorAll(".turn .words p")].slice(3).map(p => p.textContent)'));
+    assert.equal((await browser('get', 'count', '.desk-actions .primary:disabled')).trim(), '1');
+    await browser('wait', '--text', 'The event bus retains');
+    const [partial] = await spoken();
+    assert.match(partial, /^The event bus retains/);
+    assert.doesNotMatch(partial, /Billing/);
+    await browser('set', 'media', 'light', 'reduced-motion');
+    await tourCue('.desk', 'none');
+    await browser('set', 'media', 'light');
+    await scene('00-discussion');
+    await browser('wait', '--text', 'What if Billing');
+    await tourCue('.desk');
+    assert.equal((await browser('eval', `document.querySelector(".turn:last-child p").getBoundingClientRect().bottom <=
+      document.querySelector(".feed").getBoundingClientRect().bottom`)).trim(), 'true', 'New speech should stay visible');
+    assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.room")'), /The event bus retains|What if Billing/);
+    await browser('wait', '--text', 'offline for longer than a week');
+    assert.deepEqual(await spoken(), ['The event bus retains seven days of updates. Billing can replay the last three.', 'What if Billing is offline for longer than a week?']);
+    await tourCue('.desk-actions .primary');
+    await browser('set', 'viewport', '1360', '860');
+    await scene('00-tour');
+    await click('Sample checkpoint');
+    await tourCue('.review-link');
+    await click('Review 1 design change');
+    await tourCue('dialog[open] .primary');
+    await click('Apply 1 change');
+    await browser('wait', '--text', 'Record a decision');
+    await tourCue('.notes-decisions button');
+    await browser('click', '.notes-decisions button');
+    await tourCue('dialog[open] textarea');
+    await browser('fill','dialog[open] textarea','Keep events for seven days');
+    await tourCue('dialog[open] .primary');
+    await click('Approve decision');
+    await browser('wait','--text','Finish tour');
+    await tourCue('.bar [aria-label="Export Markdown"]');
+    await browser('set','media','light','reduced-motion');
+    await tourCue('.bar [aria-label="Export Markdown"]', 'none');
+    await browser('set','media','light');
+    assert.match(await browser('get','text','.board'),/Keep events for seven days/);
+    assert.equal(await browser('eval','localStorage.getItem("mobber.sessions.v1")'),saved);
+    assert.deepEqual(requests, [], 'the tour must never contact speech, providers or setup');
+    await click('Finish tour');
+  } else await click('Skip tour and start a session');
   await browser('wait', '--text', 'Try a sample discussion');
+  await browser('set', 'viewport', '1280', '720');
+  await click('Set up recording');
+  await browser('wait', '--fn', `document.querySelector('dialog[open]')?.innerText.includes('Pending') &&
+    !document.querySelector('dialog[open]').innerText.includes('Checking')`);
+  const setupLabels = async () => JSON.parse(await browser('eval',
+    '[...document.querySelectorAll(".setup-status")].map(el => el.textContent.trim())'));
+  assert.deepEqual(await setupLabels(), ['Ready','Pending','Not tested','Ready','No models']);
+  assert.equal(setupAttempts,0);
+  await scene('00-setup');
+  await click('Download speech models');
+  await browser('wait','--text','Preparing sample files');
+  assert.equal((await setupLabels())[1], 'Preparing');
+  await browser('press','Escape');
+  await click('Setup');
+  await browser('wait','--text','Setup failed');
+  assert.equal((await setupLabels())[1], 'Needs attention');
+  assert.equal((await browser('eval', 'document.querySelector("dialog[open]").scrollHeight <= document.querySelector("dialog[open]").clientHeight')).trim(), 'true',
+    'Setup should still show the footer after a failed download at 1280 × 720');
+  await scene('00-setup-error');
+  assert.deepEqual(clips, []);
+  await click('Retry download');
+  await browser('wait','--text','Cohere and Nemotron ready');
+  await browser('eval', 'navigator.mediaDevices.getUserMedia = async () => { throw Error("Permission denied") }');
+  await click('Test microphone access');
+  assert.equal((await setupLabels())[2], 'Needs attention');
+  await browser('eval', `navigator.mediaDevices.getUserMedia = async () => ({
+    getTracks: () => [{stop() { window.released = true; }}]
+  })`);
+  await click('Test microphone access');
+  assert.equal((await browser('eval','window.released')).trim(), 'true');
+  assert.deepEqual(await setupLabels(), ['Ready','Ready','Allowed','Ready','Ready']);
+  assert.equal((await browser('get','count','.setup-status .lucide-circle-check')).trim(),'5');
+  await scene('00-setup-ready');
+  await browser('press','Escape');
+  await browser('set', 'viewport', '1360', '860');
+  await browser('wait','--text','Start recording');
   if (record) await browser('record', 'start', resolve(out, 'design.mp4'), '--cursor');
   await click('Try a sample discussion');
   assert.match(await browser('get','text','.local-strip select'),/team\/reader:7b/);
@@ -784,6 +919,39 @@ try {
     await click('Geeks');
     await browser('wait', '--text', '0 batches');
     assert.doesNotMatch(await stats(), /Nemotron|GiB/);
+
+    // Return to an older session without optional fields after leaving the tour early.
+    const legacy = {id:crypto.randomUUID(),title:'Earlier board',turns:[],seconds:0,names:{},reviews:[],decisions:['Keep the original']};
+    await browser('eval', `localStorage.setItem("mobber.sessions.v1", JSON.stringify([${JSON.stringify(legacy)}, ...JSON.parse(localStorage.getItem("mobber.sessions.v1"))]))`);
+    await browser('reload');
+    await browser('wait','--text','Keep the original');
+    assert.equal((await browser('get','count','.welcome')).trim(),'0');
+    const saved = await browser('eval','localStorage.getItem("mobber.sessions.v1")');
+    async function replayDiscussion() {
+      await click('Switch or start a session');
+      await click('Replay the tour');
+      await click('Next');
+      await click('Skip step');
+      await browser('wait', '--text', 'Add a consumer');
+      await click('Skip step');
+      await click('Play discussion');
+    }
+    await replayDiscussion();
+    await click('Show full transcript');
+    await browser('wait', '--text', 'Catch up the room');
+    assert.equal((await browser('get', 'count', '.turn')).trim(), '5');
+    assert.match(await browser('get', 'text', '.feed'), /offline for longer than a week/);
+    await browser('press','Tab');
+    await browser('press','Enter');
+    await browser('wait','--text','Keep the original');
+    assert.equal(await browser('eval','localStorage.getItem("mobber.sessions.v1")'),saved);
+    await replayDiscussion();
+    await browser('wait', '--text', 'The event bus retains');
+    await click('Exit tour');
+    await browser('wait','--text','Keep the original');
+    assert.equal((await browser('get', 'count', '.turn')).trim(), '0');
+    assert.equal(await browser('eval','localStorage.getItem("mobber.sessions.v1")'),saved);
+    assert.equal((await browser('eval','localStorage.getItem("mobber.room")')).trim(),'null');
   }
   console.log('Checkpoint, review, retry, session isolation, room board, projector privacy and Ask Claude passed.');
 } finally {

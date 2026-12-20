@@ -8,13 +8,13 @@ import { labels, type Mode, type Source } from './streams';
 import { editTurn, assignSpeaker, nameVoice, numberedVoice, renameVoice, speakerName, timestamp, transcriptBlocks, validSpeakerName, type Session, type Turn } from './session';
 import type { Capture } from './board';
 
-const props = defineProps<{ session: Session; expanded: boolean }>();
-const emit = defineEmits<{ busy: [value: boolean]; capture: [value: Capture] }>();
+const props = defineProps<{ session: Session; expanded: boolean; tour: boolean; playback: Turn[]; speechReady: boolean }>();
+const emit = defineEmits<{ busy: [value: boolean]; capture: [value: Capture]; setup: [] }>();
 const mode = ref<Mode>('mic');
 let confirmedMic = false;
 const introSource = ref<Source>('mic');
 const { start, pause, recording, starting, pending, engine, residentBytes, batches, inputs, sources, error,
-  active, sampleSeconds, introError, cancel } = useAudio(toRef(props, 'session'));
+  active, sampleSeconds, introError, cancel } = useAudio(toRef(props, 'session'), props.tour);
 const busy = computed(() => recording.value || starting.value || !!pending.value);
 watch(busy, value => emit('busy', value));
 const introductions = ref<HTMLDialogElement>();
@@ -25,6 +25,7 @@ const introOpen = ref(false);
 watch(() => recording.value ? (introOpen.value ? 'Introducing' : 'Recording') : props.session.seconds ? 'Paused' : 'Mic off',
   value => emit('capture', value), { immediate: true });
 function openIntroductions() {
+  if (!props.speechReady) return emit('setup');
   introName.value = '';
   introSource.value = mode.value === 'call' ? 'call' : 'mic';
   introError.value = '';
@@ -55,7 +56,11 @@ const text = ref('');
 const rename = ref(false);
 const current = ref<Turn>();
 const sections = ref<Turn[]>([]);
-const blocks = computed(() => transcriptBlocks(props.session));
+const blocks = computed(() => {
+  const rows = transcriptBlocks(props.session);
+  for (const { speaker, time, text } of props.playback) rows.push({ name: speaker, time, text, turns: [] });
+  return rows;
+});
 const voices = computed(() => [...new Set([...blocks.value.map(block => block.name), ...Object.values(props.session.names)])]);
 const speakers = computed(() => voices.value.filter(name => name !== 'Note' && name !== 'Unknown'));
 const picker = ref<HTMLDialogElement>();
@@ -107,6 +112,7 @@ function initial(name: string) {
 function capture() {
   if (recording.value) pause();
   else if (starting.value) cancel();
+  else if (!props.speechReady) emit('setup');
   else if (mode.value === 'mic' && confirmedMic && props.session.seconds) void start('mic');
   else consent.value?.showModal();
 }
@@ -158,22 +164,24 @@ function save(confirmed?: string) {
   edit.value?.close();
 }
 // On narrow screens the status line can wrap when transcription finishes.
-watch([() => props.session.turns.length, pending], async () => {
+watch([() => props.session.turns.length, pending, () => props.playback.at(-1)?.text], async ([,, words], [,, previous]) => {
   const el = list.value;
-  if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 90) {
+  if (el && (props.playback.length || el.scrollHeight - el.scrollTop - el.clientHeight < 90)) {
     await nextTick();
     el.scrollTop = el.scrollHeight;
+    if (words && !previous) el.scrollIntoView({ block: 'nearest' });
   }
 });
 </script>
 
 <template>
-  <SpeechStats :batches :engine :resident-bytes :pending="introOpen ? 0 : pending" :seconds="session.seconds" />
-  <div class="capture" :class="{ recording }">
+  <SpeechStats v-if="!tour" :batches :engine :resident-bytes :pending="introOpen ? 0 : pending" :seconds="session.seconds" />
+  <div v-if="tour" class="capture">Sample session · Microphone off</div>
+  <div v-else class="capture" :class="{ recording }">
     <div class="audio-row">
       <button class="record" @click="capture">
         <Pause v-if="recording"/><AudioLines v-else-if="mode === 'call'"/><Mic v-else/>
-        {{ introOpen && recording ? 'Introducing' : recording ? 'Pause' : starting ? 'Cancel' : session.seconds ? 'Resume' : 'Start recording' }}
+        {{ introOpen && recording ? 'Introducing' : recording ? 'Pause' : starting ? 'Cancel' : !speechReady ? 'Set up recording' : session.seconds ? 'Resume' : 'Start recording' }}
       </button>
       <select v-if="!recording && !starting" v-model="mode" aria-label="Recording source" class="source" @change="error = ''">
         <option v-for="(name,key) in labels" :key="key" :value="key">{{ name }}</option>
@@ -193,7 +201,7 @@ watch([() => props.session.turns.length, pending], async () => {
       <div class="capture-state">
         <span class="live" :aria-hidden="!recording">Recording</span>
         <span :aria-hidden="!starting || recording">Connecting…</span>
-        <span v-if="!recording && !starting">{{ session.seconds ? 'Paused' : 'Ready' }}</span>
+        <span v-if="!recording && !starting">{{ session.seconds ? 'Paused' : speechReady ? 'Ready' : 'Setup needed' }}</span>
       </div>
       <span v-if="pending && !introOpen">Transcribing {{ pending > 1 ? '('+pending+')' : '…' }}</span>
       <span v-else :title="engine || undefined"><ShieldCheck />Local transcription</span>
@@ -212,7 +220,7 @@ watch([() => props.session.turns.length, pending], async () => {
   </p>
   <slot />
   <section v-show="expanded" class="conversation" aria-label="Conversation">
-    <div ref="list" class="feed">
+    <div ref="list" class="feed" :aria-live="tour ? 'polite' : undefined" :aria-busy="!!playback.length">
       <div v-if="!session.turns.length" class="empty">
         <div class="illustration" aria-hidden="true">
           <div class="bubble left"><span></span><span></span><span></span></div>
@@ -228,7 +236,7 @@ watch([() => props.session.turns.length, pending], async () => {
           <template v-else>{{ initial(block.name) }}</template>
         </div>
         <div class="words">
-          <button v-if="numberedVoice(session, block.turns) || (block.name !== 'Note' && speakers.some(name => name !== block.name))"
+          <button v-if="block.turns.length && (numberedVoice(session, block.turns) || (block.name !== 'Note' && speakers.some(name => name !== block.name)))"
             class="speaker-switch" aria-haspopup="dialog" title="Change speaker"
             :aria-label="'Change speaker for ' + block.name + ' at ' + timestamp(block.time)"
             @click="openPicker(block)">
@@ -238,7 +246,7 @@ watch([() => props.session.turns.length, pending], async () => {
           <time>{{ timestamp(block.time) }}<template v-if="block.turns[0]?.call"> · System audio</template></time>
           <p>{{ block.text }}</p>
         </div>
-        <button class="icon" :aria-label="'Edit entry ' + (i+1)" @click="editBlock(block.turns)"><Pencil /></button>
+        <button v-if="block.turns.length" class="icon" :aria-label="'Edit entry ' + (i+1)" @click="editBlock(block.turns)"><Pencil /></button>
       </article>
     </div>
     <form class="compose" @submit.prevent="add">

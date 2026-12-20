@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { AudioLines, Check, ChevronRight, CircleCheck, ClipboardList, CodeXml, FilePenLine, FileText, History, ListFilter, MessageSquare, MonitorUp, Plus, ScanSearch, Send, Square, X } from '@lucide/vue';
 import { modelName } from './models';
 import { claudeDefaultLabel, models } from './useModels';
-import { actions, finishReview, prepare, type Action, type Context, type Review, type Session, type Slide } from './session';
+import { actions, finishReview, prepare, type Action, type Context, type Review, type Session, type Slide, type Turn } from './session';
 import Design from './Design.vue';
 import Transcript from './Transcript.vue';
 import { flowSteps, type Capture } from './board';
@@ -13,8 +13,8 @@ import Markdown from './Markdown.vue';
 import ChallengeList from './ChallengeList.vue';
 import { reviewText } from './challenge';
 
-const props = defineProps<{ session: Session; saveFailed: boolean }>();
-const emit = defineEmits<{ busy: [value: boolean]; audioBusy: [value: boolean]; capture: [value: Capture]; show: [slide: Slide]; download: [] }>();
+const props = defineProps<{ session: Session; saveFailed: boolean; tour: boolean; speechReady: boolean }>();
+const emit = defineEmits<{ busy: [value: boolean]; audioBusy: [value: boolean]; capture: [value: Capture]; show: [slide: Slide]; download: []; setup: [] }>();
 const tools = [
   { label: 'Summarise', icon: ListFilter, info: 'Key ideas and open questions' },
   { label: 'Challenge', icon: ScanSearch, info: 'Risks and hidden assumptions' },
@@ -95,13 +95,56 @@ function editItem(section: Section) {
     ? designItems(props.session).findLast(i => i.section === section && flowSteps(i.text)) : undefined;
   void nextTick(() => design.value?.edit(section, flow));
 }
-defineExpose({ editItem, recordDecision: () => dialog.value?.showModal() });
+const discussionLine = ref(0);
+const playback = ref<Turn[]>([]);
+const playing = computed(() => playback.value.length > 0);
+let timer: number;
+onBeforeUnmount(() => clearTimeout(timer));
+function playDiscussion() {
+  mode.value = 'transcript';
+  clearTimeout(timer);
+  const lines = [
+    { speaker: 'Tom', time: 25, text: 'The event bus retains seven days of updates. Billing can replay the last three.' },
+    { speaker: 'Asha', time: 32, text: 'What if Billing is offline for longer than a week?' },
+  ];
+  function finish() {
+    discussionLine.value = props.session.turns.length + 1;
+    props.session.turns.push(...lines);
+    playback.value = [];
+  }
+  if (playing.value) return finish();
+
+  function speak(index: number) {
+    const line = lines[index]!;
+    const words = line.text.split(' ');
+    playback.value.push({ ...line, text: '' });
+    const turn = playback.value[index]!;
+    function nextWord() {
+      const word = words.shift()!;
+      turn.text += (turn.text ? ' ' : '') + word;
+      if (words.length) timer = window.setTimeout(nextWord, word.endsWith('.') ? 650 : 375);
+      else if (index + 1 < lines.length) timer = window.setTimeout(() => speak(index + 1), 850);
+      else finish();
+    }
+    nextWord();
+  }
+  speak(0);
+}
+function sampleCheckpoint() {
+  const item: Review = { action: 'Checkpoint', focus: '', time: Date.now(),
+    text: 'Billing can recover from three days offline. How will it catch up after more than a week?' };
+  finishReview(props.session, item, prepare(props.session, 'Checkpoint', '', 'continue'),
+    [{ section: 'constraints', target: 0, text: 'The event bus retains seven days of updates.', sources: [discussionLine.value] }]);
+  openReview(item);
+  discussionLine.value = 0;
+}
+defineExpose({ playDiscussion, playing, editItem, recordDecision: () => dialog.value?.showModal() });
 
 async function run() {
   const s = props.session;
   const snapshot = request.value;
   const { prompt, session } = snapshot;
-  if (running.value || missingModel.value || (action.value === 'Ask Claude' && !focus.value.trim())) return;
+  if (props.tour || running.value || missingModel.value || (action.value === 'Ask Claude' && !focus.value.trim())) return;
   running.value = true;
   emit('busy', true);
   error.value = '';
@@ -163,7 +206,7 @@ function showDesign() {
 
 <template>
   <section class="panel desk" aria-label="Design checkpoints">
-    <Transcript :session :expanded="mode === 'transcript'" @busy="emit('audioBusy', $event)" @capture="emit('capture', $event)">
+    <Transcript :session :tour :playback :speech-ready @setup="emit('setup')" :expanded="mode === 'transcript'" @busy="emit('audioBusy', $event)" @capture="emit('capture', $event)">
       <nav aria-label="Design workspace">
         <button :disabled="running" :aria-pressed="mode === 'transcript'" @click="mode='transcript'"><AudioLines />Transcript</button>
         <button ref="designTab" :disabled="running" :aria-pressed="mode === 'design'" @click="mode='design'"><FileText />Design
@@ -269,8 +312,11 @@ function showDesign() {
       </div>
     </div>
     <div v-if="mode !== 'new' && !running" class="desk-actions">
-      <button class="primary" @click="compose('Checkpoint')"><ClipboardList />Checkpoint</button>
-      <button class="plain" @click="compose('Ask Claude')"><MessageSquare />Ask Claude</button>
+      <button v-if="tour" class="primary" :disabled="!discussionLine" @click="sampleCheckpoint"><ClipboardList />Sample checkpoint</button>
+      <template v-else>
+        <button class="primary" @click="compose('Checkpoint')"><ClipboardList />Checkpoint</button>
+        <button class="plain" @click="compose('Ask Claude')"><MessageSquare />Ask Claude</button>
+      </template>
     </div>
   </section>
   <DesignReview v-if="proposed" :session :review="proposed" @close="proposed = undefined" @applied="showDesign" />

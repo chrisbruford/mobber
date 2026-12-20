@@ -7,7 +7,7 @@ export function speechText(text: string) {
   return text.replace(/\s*\[\s*(?:blank_audio|silence)\s*\]\s*/gi, ' ').trim();
 }
 
-export function useAudio(session: Ref<Session>) {
+export function useAudio(session: Ref<Session>, tour: boolean) {
   const recording = ref(false);
   const starting = ref(false);
   const pending = ref(0);
@@ -32,6 +32,7 @@ export function useAudio(session: Ref<Session>) {
   let offset = 0;
 
   onMounted(async () => {
+    if (tour) return;
     try {
       const res = await fetch('/speakers', { headers: { 'x-session': session.value.id } });
       if (res.ok) active.value = await res.json();

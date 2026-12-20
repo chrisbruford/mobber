@@ -4,9 +4,11 @@ import { modelName } from './models';
 export const claudeDefaultLabel = ref('Default');
 export const models = shallowReactive<{local?:string[]; claude?:string[]}>({});
 
-async function load(provider: keyof typeof models) {
+async function load(provider: keyof typeof models, refresh: boolean) {
   try {
-    const res = await fetch('/models/' + provider,{method:'POST',headers:{'X-Mobber':'1'}});
+    const headers = new Headers({'X-Mobber':'1'});
+    if (refresh) headers.set('X-Refresh','1');
+    const res = await fetch('/models/' + provider,{method:'POST',headers});
     if (res.ok) {
       const ids: string[] = await res.json();
       models[provider] = ids;
@@ -19,7 +21,7 @@ async function load(provider: keyof typeof models) {
   models[provider] ??= [];
 }
 
-export function refreshModels() {
-  void load('local');
-  void load('claude');
+export function refreshModels(refresh = false) {
+  void load('local', refresh);
+  void load('claude', refresh);
 }

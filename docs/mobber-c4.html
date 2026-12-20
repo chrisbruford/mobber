@@ -279,7 +279,7 @@ const DIAGRAMS = {
         detail:'pnpm speech builds the worker, fetches models and runs setup. pnpm call separately compiles MobberSystemAudio. Typed notes work without either helper.',files:['speech/Package.swift','package.json'],related:'speech'},
       {id:'models',col:2,row:0,icon:'db',kind:'Files on the Mac',name:'Speech models',
         text:'Core ML loads the speech models from local caches.',
-        detail:'Cohere and Nemotron use .mobber/models. WhisperKit and SpeakerKit use the Argmax cache under Documents. Model downloads happen during setup.',files:['speech/fetch.py',worker]},
+        detail:'Cohere and Nemotron use ~/.mobber/models with the CLI or .mobber/models in a checkout. WhisperKit and SpeakerKit use the Argmax cache under Documents. Model downloads happen during setup.',files:['setup.ts',worker]},
       {id:'ollama',col:2,row:1,icon:'shield',kind:'Local process',name:'Private Ollama',
         text:'Lists local tags and checks text with cloud access off.',
         detail:'Install the chosen tag with ollama pull before use. Node starts a temporary process for discovery and a separate private runner for checks. Mobber never downloads a correction model.',to:'corrections',files:['inference.ts']},
