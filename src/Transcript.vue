@@ -5,7 +5,7 @@ import LocalCorrections from './LocalCorrections.vue';
 import { useAudio } from './audio';
 import SpeechStats from './SpeechStats.vue';
 import { labels, type Mode, type Source } from './streams';
-import { editTurn, assignSpeaker, nameVoice, numberedVoice, speakerName, timestamp, transcriptBlocks, type Session, type Turn } from './session';
+import { editTurn, assignSpeaker, nameVoice, numberedVoice, renameVoice, speakerName, timestamp, transcriptBlocks, validSpeakerName, type Session, type Turn } from './session';
 import type { Capture } from './board';
 
 const props = defineProps<{ session: Session; expanded: boolean }>();
@@ -63,6 +63,14 @@ const passage = ref<(typeof blocks.value)[number]>();
 const others = computed(() => speakers.value.filter(name => name !== passage.value?.name));
 const voiceName = ref('');
 const nameError = ref('');
+const mergeDialog = ref<HTMLDialogElement>();
+const merge = ref<{ from: string; to: string; confirm: () => void }>();
+
+async function askToMerge(names: { from: string; to: string }, retry: (confirmed: string) => void) {
+  merge.value = { ...names, confirm: () => retry(names.to) };
+  await nextTick();
+  mergeDialog.value?.showModal();
+}
 
 function openPicker(block: (typeof blocks.value)[number]) {
   passage.value = block;
@@ -71,8 +79,10 @@ function openPicker(block: (typeof blocks.value)[number]) {
   picker.value?.showModal();
 }
 
-function saveName() {
-  nameError.value = nameVoice(props.session, passage.value!.turns, voiceName.value) ?? '';
+function saveName(confirmed?: string) {
+  const result = nameVoice(props.session, passage.value!.turns, voiceName.value, confirmed);
+  if (typeof result === 'object') return askToMerge(result, saveName);
+  nameError.value = result ?? '';
   if (!nameError.value) void finishPicker();
 }
 
@@ -136,10 +146,11 @@ function correct(turn: Turn) {
   rename.value = false;
   void nextTick(() => editText.value?.focus());
 }
-function save() {
+function save(confirmed?: string) {
   const turn = current.value!;
   if (rename.value && Object.hasOwn(props.session.names, turn.speaker)) {
-    props.session.names[turn.speaker] = speaker.value.trim();
+    const conflict = renameVoice(props.session, turn.speaker, speaker.value.trim(), confirmed);
+    if (conflict) return askToMerge(conflict, save);
   } else if (speaker.value.trim() !== speakerName(props.session, turn)) {
     assignSpeaker(props.session, active.value, [turn], speaker.value.trim());
   }
@@ -293,18 +304,21 @@ watch([() => props.session.turns.length, pending], async () => {
         <strong>{{ passage.name }}</strong> <time>{{ timestamp(passage.time) }}</time>
         <p>{{ passage.text }}</p>
       </div>
-      <form v-if="numberedVoice(session, passage.turns)" class="name-voice" @submit.prevent="saveName">
+      <form v-if="numberedVoice(session, passage.turns)" class="name-voice" @submit.prevent="saveName()">
         <label for="voice-name">Name {{ passage.name }}</label>
         <div class="row">
-          <input id="voice-name" v-model="voiceName" placeholder="Speaker name" autocomplete="off"
+          <input id="voice-name" v-model="voiceName" list="voice-names" placeholder="Type or choose a name" autocomplete="off"
             :aria-invalid="!!nameError" aria-describedby="name-scope" maxlength="80" required @input="nameError = ''">
+          <datalist id="voice-names">
+            <option v-for="name in speakers.filter(validSpeakerName)" :key="name" :value="name" />
+          </datalist>
           <button class="primary" :disabled="!voiceName.trim()">Save name</button>
         </div>
-        <p id="name-scope">This updates every {{ passage.name }} entry and future matches in this session.</p>
+        <p id="name-scope">This updates every {{ passage.name }} entry and future matches in this session. You can confirm a merge if the name is already in use.</p>
         <p v-if="nameError" role="alert">{{ nameError }}</p>
       </form>
       <div v-if="others.length" role="group" aria-labelledby="assign-label">
-        <strong id="assign-label">Assign this paragraph to</strong>
+        <strong id="assign-label">Assign only this paragraph to</strong>
         <button v-for="name in others" :key="name"
           class="speaker-option" @click="moveTo(name)">
           <span aria-hidden="true" class="avatar" :class="'voice'+(voices.indexOf(name) % 4)">{{ initial(name) }}</span>
@@ -320,7 +334,7 @@ watch([() => props.session.turns.length, pending], async () => {
         <time>{{ timestamp(turn.time) }}</time><span>{{ turn.text }}</span>
       </button>
     </div>
-    <form v-else @submit.prevent="save">
+    <form v-else @submit.prevent="save()">
       <label>Speaker<input v-model="speaker" maxlength="80" list="speaker-names" required></label>
       <datalist id="speaker-names">
         <option v-for="name in voices" :key="name" :value="name" />
@@ -332,5 +346,14 @@ watch([() => props.session.turns.length, pending], async () => {
       <label>Text<textarea ref="editText" v-model="text" rows="5" required></textarea></label>
       <button class="primary" :disabled="!speaker.trim() || !text.trim()">Save changes</button>
     </form>
+  </dialog>
+  <dialog ref="mergeDialog" aria-labelledby="merge-title" aria-describedby="merge-details" @close="merge = undefined">
+    <h2 id="merge-title">Merge speakers?</h2>
+    <p id="merge-details"><strong>{{ merge?.to }}</strong> is already in this session. Merge only if <strong>{{ merge?.from }}</strong> is the same person. All past and future entries for this voice will use <strong>{{ merge?.to }}</strong>.</p>
+    <p>If they’re different people, cancel and add a surname or initial.</p>
+    <div class="row">
+      <button class="plain" autofocus @click="mergeDialog?.close()">Cancel</button>
+      <button class="primary" @click="mergeDialog?.close(); merge?.confirm()">Merge</button>
+    </div>
   </dialog>
 </template>

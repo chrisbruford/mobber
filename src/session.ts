@@ -88,17 +88,27 @@ export function numberedVoice(s: Session, turns: Turn[]) {
   return id && /^Speaker \d+$/.test(s.names[id] ?? '') && turns.every(t => t.speaker === id) ? id : undefined;
 }
 
-export function nameVoice(s: Session, turns: Turn[], name: string) {
+export function validSpeakerName(name: string) {
+  return !!name && !/^(Note|Unknown|Speaker\s+\d+)$/i.test(name);
+}
+
+export function nameVoice(s: Session, turns: Turn[], name: string, confirmed?: string) {
   const id = numberedVoice(s, turns);
   if (!id) return 'This paragraph has no single numbered voice.';
   name = name.trim();
-  if (!name || /^(Note|Unknown|Speaker\s+\d+)$/i.test(name)) return 'Enter a name for this person.';
-  const sameName = (other: string) => other.toLowerCase() === name.toLowerCase();
-  if (Object.values(s.names).some(sameName) || s.turns.some(t => sameName(speakerName(s, t)))) {
-    return 'That name is already in use. Choose it below to move just this paragraph.';
-  }
-  // The local matcher reuses this ID when it hears the voice again.
-  s.names[id] = name;
+  if (!validSpeakerName(name)) return 'Enter a name for this person.';
+  return renameVoice(s, id, name, confirmed);
+}
+
+export function renameVoice(s: Session, id: string, name: string, confirmed?: string) {
+  const from = s.names[id]!;
+  if (from === name) return;
+  const key = name.toLowerCase();
+  const existing = Object.entries(s.names).find(([other, label]) => other !== id && label.toLowerCase() === key)?.[1]
+    ?? s.turns.find(t => !Object.hasOwn(s.names, t.speaker) && t.speaker.toLowerCase() === key)?.speaker;
+  if (existing && existing !== confirmed) return { from, to: existing };
+  // Paragraphs group by exact name, but the matcher can return either voice ID again.
+  s.names[id] = existing ?? name;
 }
 
 // Keep the original clips intact for corrections and incremental checkpoints.

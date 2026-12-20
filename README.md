@@ -216,15 +216,18 @@ After a successful fresh start, follow-ups continue in the new conversation. You
 
 ## Speaker names
 
-If someone joins without an introduction, click their numbered label (even if **Speaker 1** is the only speaker), type a distinct name and choose **Save name**. This updates every entry for that voice and uses the name whenever Mobber matches it again in this session. You can do this while recording. **Unknown** has no voice reference, so you can only correct those entries individually.
+Click a numbered label, type or choose a name and select **Save name**. You can do this while recording. If the name is already in use, Mobber asks whether to merge the speakers.
 
-Consecutive clips from the same speaker appear as one growing paragraph with the first timestamp. To move a paragraph, click its speaker name and choose who said it. For example, choose **Speaker 2** and then **Chris** to join that paragraph to Chris’s surrounding text. Other Speaker 2 entries stay as they were. **Unknown** entries can also be assigned to a speaker. Notes stay separate.
+- If **Speaker 1** is already **Chris** and **Speaker 4** is the same person, save **Chris** for **Speaker 4** and choose **Merge**. Both labels will show **Chris** for past entries and future matches in this session.
+- If two people are called Chris, choose **Cancel** or press Escape. The editor stays open so you can use a distinct name such as **Chris B**.
+
+Consecutive clips with the same name and audio source appear as one growing paragraph with the first timestamp. To move just one paragraph, click its speaker label and choose a name under **Assign only this paragraph to**. Other entries and future matches keep their labels. You can also assign **Unknown** entries this way. Notes stay separate.
 
 To correct just one clip, use the pencil, select the section by time and edit the speaker or text. Choosing an existing name links the clip to that speaker. Exports and checkpoints retain the original clip timestamps.
 
 An introduction pairs the name you type with a local voice reference. SpeakerKit checks for a single clear voice and Nemotron associates its track with that person. Introductions skip transcription and stay out of checkpoints. Use **Speakers** to see the active names. To replace a sample, enter the same name and choose **Record again**. A failed attempt leaves the previous reference intact.
 
-A numbered speaker means Mobber couldn't confidently match a voice to an introduction. A change in pitch or a background voice can both produce this label. Tick **Rename this voice throughout the session** in the pencil editor only if every line with that voice should use the new name. Corrections appear in the next checkpoint. Reassigning text leaves voice recognition unchanged.
+A numbered speaker means Mobber couldn't confidently match a voice to an introduction. A change in pitch or a background voice can both produce this label. Tick **Rename this voice throughout the session** in the pencil editor only if every line with that voice should use the new name. This also asks before merging. **Unknown** has no voice reference, so you can only correct those entries individually. Corrections appear in the next checkpoint. Reassigning text leaves voice recognition unchanged.
 
 Nemotron tracks up to eight voices across clips, including after **Pause** and **Resume**. With introductions active, a new numbered speaker needs at least three seconds of speech in a clip. Shorter replies can still match a known voice or appear as **Unknown**. When an introduced voice appears to split in mid-sentence, Mobber checks its voice reference before issuing a new number.
 

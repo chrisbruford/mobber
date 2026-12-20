@@ -78,7 +78,7 @@ A new anonymous Nemotron track needs 120 active 10 ms frames in the clip, or 300
 
 | Operation | Effect |
 | --- | --- |
-| Name a numbered speaker | Updates `names[id]` for past and future turns with that ID. The worker gets no new voice sample. |
+| Name a numbered speaker | Updates `names[id]` for past and future turns with that ID. Reusing a name requires confirmation, including when renaming a voice in the clip editor. A merge keeps both IDs and gives them the same name. The worker gets no new voice sample. |
 | Move a paragraph | Reassigns only its underlying turns. The original voice can still be recognised elsewhere. |
 | Edit a clip | Corrects wording or speaker on one turn. The display groups adjacent matching names from the same source, keeping notes and unknown turns separate. |
 
