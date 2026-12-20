@@ -77,7 +77,43 @@ test('naming a numbered voice updates all its clips and later matches without an
   assert.equal(numberedVoice(s, passage.turns), undefined);
 });
 
-test('only a distinct name on a single detected voice can be saved', () => {
+test('two detected voices can share a name across past and future clips without losing their IDs', () => {
+  const s = newSession();
+  s.names = { a: 'Speaker 1', b: 'Mina', d: 'Speaker 4' };
+  s.turns = ['a', 'd', 'b', 'd'].map((speaker, time) => ({ speaker, time, text: 'Part ' + time }));
+  assert.equal(nameVoice(s, [s.turns[0]!], 'Chris'), undefined);
+  prepare(s, 'Checkpoint', '').sent.forEach((line, i) => { s.turns[i]!.sent = line; });
+
+  assert.deepEqual(nameVoice(s, [s.turns[1]!], ' chris '), { from: 'Speaker 4', to: 'Chris' });
+  assert.equal(s.names.d, 'Speaker 4');
+  assert.equal(prepare(s, 'Checkpoint', '').count, 0);
+  assert.equal(nameVoice(s, [s.turns[1]!], ' chris ', 'Chris'), undefined);
+  assert.deepEqual(s.names, { a: 'Chris', b: 'Mina', d: 'Chris' });
+  const next = prepare(s, 'Checkpoint', '');
+  assert.equal(next.count, 2);
+  assert.ok(next.prompt.includes('["#2 [00:00:01] Chris: Part 1","#4 [00:00:03] Chris: Part 3"]'));
+
+  s.turns.push({ speaker: 'a', time: 4, text: 'Part 4' }, { speaker: 'd', time: 5, text: 'Part 5' });
+  assert.deepEqual(transcriptBlocks(s).map(b => [b.name, b.text]), [
+    ['Chris', 'Part 0 Part 1'], ['Mina', 'Part 2'], ['Chris', 'Part 3 Part 4 Part 5'],
+  ]);
+  assert.deepEqual(s.turns.map(t => t.speaker), ['a', 'd', 'b', 'd', 'a', 'd']);
+  assert.match(exportNotes(s), /#5 \[00:00:04\] Chris: Part 4\n\n#6 \[00:00:05\] Chris: Part 5/);
+});
+
+test('a name already used by an introduction or a manual clip needs its own confirmation', () => {
+  const s = newSession();
+  s.names = { a: 'Speaker 1', b: 'Chris' };
+  const voice = { speaker: 'a', time: 0, text: 'Hello' };
+  s.turns = [voice, { speaker: 'Mina', time: 1, text: 'Hi' }];
+  assert.deepEqual(nameVoice(s, [voice], 'Chris'), { from: 'Speaker 1', to: 'Chris' });
+  assert.deepEqual(nameVoice(s, [voice], 'mina', 'Chris'), { from: 'Speaker 1', to: 'Mina' });
+  assert.equal(s.names.a, 'Speaker 1');
+  assert.equal(nameVoice(s, [voice], 'Chris B'), undefined);
+  assert.deepEqual(s.names, { a: 'Chris B', b: 'Chris' });
+});
+
+test('only a non-reserved name on a single numbered voice can be saved', () => {
   const s = newSession();
   s.names = { a: 'Speaker 1', b: 'Chris' };
   const voice = { speaker: 'a', time: 0, text: 'Hello' };
@@ -85,7 +121,7 @@ test('only a distinct name on a single detected voice can be saved', () => {
     assert.equal(numberedVoice(s, [{ ...voice, speaker }]), undefined);
   }
   assert.equal(numberedVoice(s, [voice, { ...voice, speaker: 'b' }]), undefined);
-  for (const name of [' ', 'Unknown', 'Note', 'Speaker 4', ' chris ']) {
+  for (const name of [' ', 'Unknown', 'Note', 'Speaker 4']) {
     assert.ok(nameVoice(s, [voice], name));
   }
   assert.equal(s.names.a, 'Speaker 1');
