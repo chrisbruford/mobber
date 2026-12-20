@@ -169,7 +169,17 @@ The experimental `medium.en` override works the same way and needs its own setup
 
 **Open example board** starts a separate, editable session with fictional decisions and a diagram. **Try a sample discussion** only adds three fictional speakers to an empty transcript. Use the latter to practise building the design from scratch.
 
-The left side of the laptop shows the board. Use the pencil beside **Discussing now** to set a topic or pick an open question. Use the plus buttons to record a decision, question or risk. The board highlights up to two entries per list. **Design** shows the full document, sources and version history.
+The left side of the laptop shows the board. Use the pencil beside **Discussing now** to set a topic or pick an open question. Use the plus buttons to record a decision, question or risk.
+
+Choose a layout in the top bar. The live projector follows your choice. Changing layout leaves the design and any slide on screen alone.
+
+- **Split** starts with the proposal on the left and three compact lists on the right. Drag the divider left or right to change the width of the diagram.
+- **Grid** gives the proposal and each list a quarter of the board. The wider rows help when questions run long.
+- **Columns** draws the flow across the top with three lists side by side below it. Drag the divider up to see more highlights or down for a larger diagram.
+
+To resize with the keyboard, focus the divider with Tab and use the arrow keys. Home and End set the smallest and largest sizes. The projector follows the proportions without showing the handle. Split and Columns each keep their own size until you reload.
+
+Each heading shows the total. Scroll a list to see older items, or focus it with Tab and use the arrow keys. The board previews up to two lines per item. Read the full wording in **Design** or **Decisions**. Reloading returns to Split. On phone-sized screens the lists stack, and the layout buttons appear when sharing to control the projector.
 
 **Add flow** creates an architecture item. Type short names separated by arrows, for example `Account service -> Outbox -> Event bus -> Billing, CRM`. Use two to four steps, up to 35 characters per name and up to three final destinations. Mobber draws the most recently added matching flow. You can preview it before saving. With no flow, the board shows proposal text or the problem and other design context.
 
