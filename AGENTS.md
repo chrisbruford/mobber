@@ -20,7 +20,7 @@ Read [VISION.md](VISION.md) before changing the product experience. Start with w
 
 ## Verification
 
-Start with a failing example for a bug. Use the cheapest layer that observes the failure, check the result before the next action can hide it, and search for other callers and assertions that rely on the old behaviour.
+Start with a failing example for a bug. Name the fault each test should catch and use the cheapest layer that observes it. Check results and side effects before the next action can hide them. After a refusal or cancellation, assert what stayed unchanged. Reuse a scenario when the setup and history match. Keep independent histories separate. Search for other callers and assertions that rely on the old behaviour.
 
 | Change | Check |
 | --- | --- |
@@ -29,7 +29,13 @@ Start with a failing example for a bug. Use the cheapest layer that observes the
 | Vue or TypeScript | `pnpm build` for type checking and the production bundle. For design interactions run `pnpm test:design` with agent-browser. Check keyboard use and laptop widths. |
 | Speech and attribution | `pnpm speech`, then `pnpm test:speech`. Check the Whisper override if shared code changed. For accuracy claims use the [replay guide](test/LocalSpeech/README.md) and distinguish scripted voices from room recordings. |
 
-Use a separate browser session and port for rehearsals. A running server reads `dist/` from disk, so use the isolated UI check when someone is using Mobber. Keep command examples, setup notes and any affected walkthrough in step with the code. In a PR, explain the behaviour, the evidence and any remaining uncertainty.
+Use a separate browser session and port for rehearsals. A running server reads `dist/` from disk, so use the isolated UI check when someone is using Mobber. Keep command examples, setup notes and any affected walkthrough in step with the code.
+
+## Pull requests
+
+Explain what changes for the user, which checks you ran, what they prove and any remaining uncertainty.
+
+**Every PR that changes the UI must embed screenshots in the PR description**, including PRs opened with `gh`. Use [mobber-ui](.claude/skills/mobber-ui/SKILL.md) with fictional data. Show the same interaction on the base and PR branches at the same viewport. For new UI, show the key states and result. Include the projector whenever its view changes. Inspect each image for privacy and readability, then verify it renders on GitHub. Refresh the screenshots after further UI changes.
 
 ## Project skills
 
