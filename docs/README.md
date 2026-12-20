@@ -77,7 +77,7 @@ Choose **Details** to read every step and its source links in order. This is the
 
 ## C4 level 3 · Operator app
 
-[`pnpm start`](../package.json) type-checks and builds with Vite, then runs [`server.ts`](../server.ts). The server reads files from `dist/` on each request. It binds to `127.0.0.1` on `PORT`, default `4317`. [`main.ts`](../src/main.ts) selects the root Vue component once, based on the URL fragment.
+[`pnpm start`](../package.json) type-checks and builds with Vite, then runs [`server.ts`](../server.ts). The server reads files from `dist/` on each request. [CLI packaging](../package-cli.ts) bundles the same server, UI and compiled Mac helpers. [Setup](../setup.ts) resolves the helper paths and persistent model cache independently of the operator's working directory. It binds to `127.0.0.1` on `PORT`, default `4317`. [`main.ts`](../src/main.ts) selects the root Vue component once, based on the URL fragment.
 
 The operator components share one reactive `Session`. The arrows below trace changes to that state. Only committed revisions and approved decisions feed the corresponding sections of the board.
 
@@ -148,11 +148,13 @@ flowchart TB
 
 | Route | Input | Response |
 | --- | --- | --- |
+| `POST /setup` | Empty body | Speech compatibility, installation, readiness and current progress. |
+| `POST /setup/speech` | Empty body, explicit operator request | Start or rejoin local speech setup. Poll `/setup` while it runs. |
 | `GET /speakers` | `X-Session` | Active introduction IDs for that session, or an empty array. |
 | `POST /speakers` | Mono Float32 samples, `X-Speaker` UUID and `X-Source` of `mic` or `call` | Introduction result and active IDs. |
 | `POST /speech` | Mono Float32 samples, `X-Source` of `mic` or `call` | Clip-relative turns, optional warning, engine and worker memory. |
 | `POST /system-audio` | Empty body | Continuous binary stream of mono Float32 playback samples at 16 kHz. Closing the request releases the tap. |
-| `POST /models/local` and `POST /models/claude` | Empty body | JSON array of model IDs. Claude includes the resolved default ID in the `X-Default-Model` response header when available. |
+| `POST /models/local` and `POST /models/claude` | Empty body, optional `X-Refresh: 1` to bypass cached discovery | JSON array of model IDs. Claude includes the resolved default ID in the `X-Default-Model` response header when available. |
 | `POST /checkpoint` | JSON with `prompt` and optional `session`, `challenge` and Claude `model` | Newline-delimited JSON with optional deltas, then a completed answer or error. |
 | `POST /corrections` | [Numbered text, progress, selected rules and optional focus](corrections.md#follow-a-check), `X-Session` owner UUID and optional local `X-Model` | Check state and verified proposals when complete. Omitting the header selects Qwen 3.5 9B if installed. |
 | `POST /corrections/claude` | Same payload and owner, with a required Claude `X-Model` | Same response. Each call starts a fresh CLI request with session persistence disabled. |

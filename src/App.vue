@@ -4,14 +4,22 @@ import { ChevronDown, Columns2, Columns3, Download, Grid2x2, Monitor, MonitorOff
 import Board from './Board.vue';
 import { boardFor, exampleSession, roomKey, type Capture, type Room } from './board';
 import Desk from './Desk.vue';
+import Setup from './Setup.vue';
+import Tour from './Tour.vue';
 import { refreshModels } from './useModels';
 import { exportDesign } from './design';
 import { exportNotes, newSession, type Session, type Slide } from './session';
 
 const key = 'mobber.sessions.v1';
-const sessions = ref<Session[]>(JSON.parse(localStorage.getItem(key) || '[]'));
+const demo = import.meta.env.MODE === 'demo';
+const sessions = ref<Session[]>(demo ? [] : JSON.parse(localStorage.getItem(key) || '[]'));
+const welcome = ref(!sessions.value.length);
+const intro = ref<HTMLDialogElement>();
+const setup = ref<InstanceType<typeof Setup>>();
+const tour = ref<Session>();
+const operating = computed(() => !welcome.value && !tour.value && !demo);
 if (!sessions.value.length) sessions.value.push(newSession());
-const session = computed(() => sessions.value[0]!);
+const session = computed(() => tour.value ?? sessions.value[0]!);
 const dialog = ref<HTMLDialogElement>();
 const desk = ref<InstanceType<typeof Desk>>();
 const layouts = { Split: Columns2, Grid: Grid2x2, Columns: Columns3 };
@@ -31,6 +39,7 @@ const saveFailed = ref(false);
 let projector: Window | null = null;
 
 watch(sessions, () => {
+  if (demo) return;
   try {
     localStorage.setItem(key, JSON.stringify(sessions.value));
     saveFailed.value = false;
@@ -42,8 +51,13 @@ function clearRoom() {
   presenting.value = undefined;
 }
 clearRoom();
-refreshModels();
-window.addEventListener('focus', refreshModels);
+watch(operating, (active, _, cleanup) => {
+  if (!active) return;
+  const refresh = () => refreshModels();
+  refresh();
+  window.addEventListener('focus', refresh);
+  cleanup(() => window.removeEventListener('focus', refresh));
+}, { immediate: true });
 window.addEventListener('pagehide', clearRoom);
 
 watchEffect(() => {
@@ -66,10 +80,22 @@ watch(presenting, (view, _, onCleanup) => {
 function show(view: 'board' | Slide) {
   shareError.value = false;
   if (!projector || projector.closed) {
-    projector = window.open('/#room', 'mobber-projector-' + location.port, 'popup,width=1280,height=800');
+    projector = window.open('#room', 'mobber-projector-' + location.port, 'popup,width=1280,height=800');
     if (!projector) return window.alert('Allow pop-ups for Mobber to open the projector.');
   } else if (presenting.value === view) projector.focus();
   presenting.value = view;
+}
+function startTour() {
+  if (busy.value) return;
+  clearRoom();
+  dialog.value?.close();
+  welcome.value = false;
+  tour.value = exampleSession();
+}
+function exitTour() {
+  clearRoom();
+  tour.value = undefined;
+  welcome.value = demo;
 }
 function switchTo(target: 'new' | 'example' | number) {
   if (busy.value) return;
@@ -94,9 +120,22 @@ window.addEventListener('beforeunload', event => {
 </script>
 
 <template>
+  <dialog v-if="welcome" ref="intro" class="welcome" aria-labelledby="welcome-title"
+    @cancel.prevent="!demo && (welcome = false)" @vue:mounted="intro?.showModal()">
+    <div class="brand"><img src="/mark.svg" alt="">Mobber</div>
+    <h1 id="welcome-title">Welcome to Mobber</h1>
+    <p>Give the room a shared design board. Keep your transcript, drafts and suggested changes on your laptop.</p>
+    <div class="rehearse">
+      <strong>Try a two-minute design session</strong>
+      <p>Help a team recover three days of missed events. Edit their diagram and review a sample checkpoint without a microphone, downloads or sign-in.</p>
+      <button class="primary" @click="startTour">Take the tour</button>
+    </div>
+    <p v-if="demo">This demo uses fictional data. Edits last only for the tour.</p>
+    <button v-else class="plain" @click="welcome = false">Skip tour and start a session</button>
+  </dialog>
   <header class="bar">
     <div class="brand"><img src="/mark.svg" alt="">Mobber</div>
-    <button class="plain" aria-label="Switch or start a session" @click="dialog?.showModal()">Sessions<ChevronDown /></button>
+    <button v-if="operating" class="plain" aria-label="Switch or start a session" @click="dialog?.showModal()">Sessions<ChevronDown /></button>
     <div class="spacer"></div>
     <div class="board-layout" :class="{ sharing: presenting }" role="group" aria-label="Board layout">
       <button v-for="(icon, name) in layouts" :key="name" :aria-pressed="layout === name"
@@ -106,6 +145,7 @@ window.addEventListener('beforeunload', event => {
       </button>
     </div>
     <div class="spacer"></div>
+    <Setup v-if="operating" ref="setup" :busy />
     <button class="plain" aria-label="Export Markdown" title="Export Markdown" @click="download()"><Download /><span>Export</span></button>
     <button v-if="presenting" class="plain" @click="clearRoom"><MonitorOff />Clear screen</button>
     <button class="dark" @click="show('board')" title="Share the board and follow saved changes on the projector"><Monitor />
@@ -115,17 +155,19 @@ window.addEventListener('beforeunload', event => {
   <main class="workspace">
     <div v-if="saveFailed" role="alert">Local storage is full. Export your notes before closing this tab.</div>
     <div v-if="shareError" role="alert">There isn't enough browser storage to share this view. Export your notes first.</div>
-    <div class="title">
+    <Tour v-if="tour" :session :live="presenting === 'board'" :playing="!!desk?.playing" @exit="exitTour" @discuss="desk?.playDiscussion()" />
+    <div v-else class="title">
       <input v-model.lazy="session.title" aria-label="Session title" maxlength="100" @blur="session.title = session.title.trim() || 'Untitled session'">
       <span v-if="presenting" class="saved" role="status"><i></i>{{ presenting === 'board' ? 'Sharing saved board changes' : 'On projector · ' + presenting.heading }}</span>
       <span v-else-if="!saveFailed" class="saved"><i></i>Saved in this browser</span>
     </div>
     <div class="columns">
-      <Board :board operator :reviewing :can-open-example="!busy" @example="switchTo('example')"
+      <Board :board operator :reviewing :can-open-example="operating && !busy" @example="switchTo('example')"
         @resize="sizes[layout] = $event"
         @edit="desk?.editItem($event)" @decide="desk?.recordDecision()"
         @topic="topic = session.topic ?? ''; topicDialog?.showModal()" />
-      <Desk ref="desk" :key="session.id" :session :save-failed @audio-busy="audioBusy = $event" @capture="capture = $event"
+      <Desk v-if="!welcome" ref="desk" :key="session.id" :session :save-failed :tour="!!tour"
+        :speech-ready="!!setup?.ready" @setup="setup?.open()" @audio-busy="audioBusy = $event" @capture="capture = $event"
         @busy="reviewing = $event" @show="show" @download="download(true)"/>
     </div>
   </main>
@@ -142,8 +184,18 @@ window.addEventListener('beforeunload', event => {
     <p v-if="busy">Pause capture and finish any pending work to switch sessions.</p>
     <button class="primary" :disabled="busy" @click="switchTo('new')"><Plus />New session</button>
     <button class="text" :disabled="busy" @click="switchTo('example')">Open example board</button>
+    <button class="text" :disabled="busy" @click="startTour">Replay the tour</button>
     <button v-for="(s, i) in sessions" :key="s.id" class="list-row" :disabled="busy" @click="switchTo(i)">
       <strong>{{ s.title }}</strong><small>{{ i === 0 ? 'Current' : s.turns.length + ' entries' }}</small>
     </button>
   </dialog>
 </template>
+
+<style scoped>
+.welcome { width: min(92vw, 490px); padding: 30px }
+.welcome h1 { font-size: 28px; letter-spacing: -1px }
+.welcome p { margin-top: 8px }
+.rehearse { border-radius: 14px; background: var(--pale); padding: 20px }
+.rehearse p { color: #424965; margin-bottom: 16px }
+.welcome button { width: 100% }
+</style>

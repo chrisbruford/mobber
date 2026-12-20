@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { packaged, speechStatus, tapPath } from './setup.ts';
 import { discoverLocal, infer, requestBody, stopInference } from './inference.ts';
 import { cachedModels, correctionModel } from './discovery.ts';
 import { isClaudeModel } from './src/models.ts';
@@ -10,6 +12,14 @@ import { introducedSpeakers, transcribe } from './speech.ts';
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4317);
 const address = host + ':' + port;
+if (packaged && process.argv.includes('--help')) {
+  console.log('Usage: mobber [--no-open]\nStarts Mobber on 127.0.0.1. Set PORT to override 4317. Press Ctrl+C to quit.');
+  process.exit(0);
+}
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  console.error('PORT must be between 1 and 65535.');
+  process.exit(1);
+}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const types: Record<string,string> = { js:'text/javascript', css:'text/css', html:'text/html', svg:'image/svg+xml' };
 const localModels = cachedModels(discoverLocal);
@@ -44,7 +54,7 @@ createServer(async (req, res) => {
     const file = path === '/' ? '/index.html' : path;
     if (!/^\/(?:index\.html|mic\.js|mark\.svg|assets\/[\w-]+\.(?:js|css))$/.test(file)) return fail(404, 'Not found');
     try {
-      const data = await readFile('dist' + file);
+      const data = await readFile(join(import.meta.dirname, 'dist', file));
       res.setHeader('Content-Type', types[file.split('.').pop()!]! + '; charset=utf-8');
       res.end(data);
     } catch { fail(404, 'Run pnpm build.'); }
@@ -63,9 +73,14 @@ createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks);
+    if (path === '/setup' || path === '/setup/speech') {
+      if (body.length) return fail(400, 'Setup takes no input.');
+      return res.end(JSON.stringify(speechStatus(path === '/setup/speech')));
+    }
     if (path === '/models/local' || path === '/models/claude') {
       if (body.length) return fail(400, 'Model discovery takes no input.');
-      const {ids,defaultId} = await (path === '/models/local' ? localModels() : claudeModels());
+      const discover = path === '/models/local' ? localModels : claudeModels;
+      const {ids,defaultId} = await discover(req.headers['x-refresh'] === '1');
       if (defaultId) res.setHeader('X-Default-Model',defaultId);
       return res.end(JSON.stringify(ids));
     }
@@ -75,7 +90,7 @@ createServer(async (req, res) => {
       if (capturing) return fail(409, 'System audio is already active. Use one operator tab.');
       if (res.destroyed) return;
       capturing = true;
-      const child = spawn('.mobber/MobberSystemAudio');
+      const child = spawn(tapPath);
       let message = 'Check system audio recording permission for the app running Mobber.';
       child.on('error', () => { message = 'Run pnpm call to build system audio capture on this Mac.'; });
       child.stdin.on('error', () => child.kill());
@@ -151,4 +166,13 @@ createServer(async (req, res) => {
   } catch (error) {
     if (!res.destroyed) fail(500, error instanceof Error && !(error instanceof SyntaxError) ? error.message : 'Invalid response or request.');
   }
-}).listen(port, host, () => console.log('Mobber ready at http://' + address));
+}).on('error', (error: NodeJS.ErrnoException) => {
+  console.error(error.code === 'EADDRINUSE' ? 'Port ' + port + ' is busy. Stop the other server or set PORT.' : error.message);
+  process.exitCode = 1;
+}).listen(port, host, () => {
+  const url = 'http://' + address;
+  console.log('Mobber ready at ' + url);
+  if (!packaged || process.argv.includes('--no-open')) return;
+  const command = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  spawn(command, [url], { stdio: 'ignore' }).on('error', () => console.log('Open ' + url + ' in your browser.'));
+});

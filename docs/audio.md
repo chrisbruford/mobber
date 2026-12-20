@@ -50,7 +50,7 @@ For example, take a window starting at 60 seconds with ten seconds from each inp
 
 ## The worker boundary
 
-[`speech.ts`](../speech.ts) launches `speech/.build/release/MobberSpeech` on first use. Each request occupies one line on stdin. The optional speaker UUID identifies an introduction. A `:call` suffix selects the system track. Angle brackets below stand for values.
+[`speech.ts`](../speech.ts) launches the packaged `MobberSpeech` executable or `speech/.build/release/MobberSpeech` in a checkout on first use. Each request occupies one line on stdin. The optional speaker UUID identifies an introduction. A `:call` suffix selects the system track. Angle brackets below stand for values.
 
 ```text
 <session-uuid> <base64-float32-samples>
@@ -101,4 +101,4 @@ An accepted suggestion edits one turn and records a preference. A manual edit le
 | A name remains but recognition stopped | Check active IDs via `GET /speakers`. The worker resets on audio from a different session or process exit. Repeat the introduction on the right source. |
 | The engine changed | A runtime failure to initialise the primary pair selects WhisperKit and SpeakerKit. An individual Cohere failure can still leave Nemotron active. `MOBBER_WHISPER_MODEL=small.en` or `medium.en` explicitly selects the fallback pipeline. |
 
-[`pnpm speech`](../package.json) builds the Swift package, runs [model fetching](../speech/fetch.py) and invokes `--setup`. Setup surfaces primary model load errors. [`pnpm call`](../package.json) builds the separate tap executable. Use the [stream tests](../test/streams.test.ts) for framing, [synthetic speech tests](../test/speech.check.ts) for speaker behaviour and the [replay guide](../test/LocalSpeech/README.md) for accuracy experiments.
+[`pnpm speech`](../package.json) builds the Swift package, runs [model fetching](../setup.ts) and invokes `--setup`. Setup surfaces primary model load errors. [`pnpm call`](../package.json) builds the separate tap executable. Use the [stream tests](../test/streams.test.ts) for framing, [synthetic speech tests](../test/speech.check.ts) for speaker behaviour and the [replay guide](../test/LocalSpeech/README.md) for accuracy experiments.

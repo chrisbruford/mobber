@@ -12,7 +12,26 @@ The [engineering guide](docs/README.md) traces [audio into the transcript](docs/
 
 ## Quick start
 
-Only the operator needs to install Mobber. **For live transcription, use an Apple silicon Mac with macOS 14 or newer.** The speech worker uses Apple Core ML. You can try the sample discussion and type notes without downloading speech models, signing in to Claude or connecting a second screen.
+Only the operator needs Mobber. The board, tour and typed notes work without a microphone or AI account. Live transcription requires **Apple silicon, macOS 14 or later and arm64 Node.js**. Neither Claude nor Ollama is required for recording.
+
+### Start from the CLI archive
+
+With [Node.js 24+](https://nodejs.org/en/download) and npm installed, open Terminal in the folder containing the Mobber archive and run the following command.
+
+```sh
+npx ./chrisbruford-mobber-0.1.0.tgz
+```
+
+Mobber opens [the board](http://127.0.0.1:4317/) in your default browser. Use Chrome for recording. Add `--no-open` to choose the browser yourself. Leave Terminal running and press **Control+C** when finished. Use the same browser profile and port each time to see your saved sessions.
+
+1. Choose **Take the tour** or skip straight to a session. The tour uses a temporary example with a scripted checkpoint. It never records, downloads models or calls an AI provider. **Share live board** opens a separate projector only when you click it. **Play discussion** shows Tom and Asha’s words at speaking pace on the laptop. Choose **Show full transcript** to skip ahead. Exit to clear the projector and return to your session. Replay from **Sessions → Replay the tour**.
+2. For recording, choose **Setup → Download speech models**. A dashed circle marks a pending step, a spinner shows work in progress and a checkmark means the step is complete. A warning triangle marks a problem. Leave Mobber running while you use the board. The CLI includes the compiled Mac helpers. It keeps Cohere and Nemotron in `~/.mobber/models/` across upgrades and uses the Hugging Face cache under Documents for Whisper and SpeakerKit. Allow about 8 GB free and grant access to Documents if requested. Close and reopen Setup to check progress. Retry reuses verified files.
+3. Choose **Test microphone access** to check permission. It immediately releases the microphone. Once transcription is ready, get consent and choose **Start recording → Start microphone**. Audio stays on your Mac.
+4. Optionally connect [Claude Code](#4-enable-claude-checkpoints-optional) or [local text corrections](#5-enable-transcript-corrections-optional). Use **Setup → Check again** after installation.
+
+If you don't have the archive, [build one on a Mac](#build-a-cli-archive-or-static-demo) or run from source below.
+
+## Run from source
 
 ### 1. Install the tools
 
@@ -35,18 +54,17 @@ pnpm start
 
 Wait for `Mobber ready at http://127.0.0.1:4317`. Leave Terminal running and open [http://127.0.0.1:4317/](http://127.0.0.1:4317/) in Chrome on the same laptop. Use one operator tab.
 
-Choose **Open example board → Share live board**. A second window shows an account service, an event bus and two consumers. Try **Edit flow** on the laptop. Add a third consumer and watch the preview, then save. The diagram on the projector should change. Choose **Clear screen** when you're finished. This rehearsal needs no Claude account or microphone.
+On first launch, take or skip the tour. Choose **Open example board → Share live board**. A second window shows an account service, an event bus and two consumers. Try **Edit flow** on the laptop. Add a third consumer and watch the preview, then save. The diagram on the projector should change. Choose **Clear screen** when you're finished. This rehearsal needs no Claude account or microphone.
 
 Press **Control+C** in Terminal to stop the server. To start it again, run `pnpm start` from the `mobber` folder. Run all remaining commands from that folder too.
 
 ### 3. Enable live transcription
 
-Stop the server first. Check for Apple silicon (`arm64`), Swift 6 or newer, and Python 3.9 or newer. If needed, update the Command Line Tools and install [Python for macOS](https://www.python.org/downloads/macos/).
+Check for Apple silicon (`arm64`) and Swift 6 or newer. Update the Command Line Tools if needed. Run `pnpm build:speech` to compile just the worker, then use **Setup → Check again → Download speech models** while the server runs. For full setup from Terminal, stop the server first.
 
 ```sh
 uname -m
 swift --version
-python3 --version
 ```
 
 Allow about **8 GB of free space** for dependencies, the build and speech models. The first setup needs internet access to GitHub and Hugging Face. It can take several minutes.
@@ -61,7 +79,7 @@ Setup builds the Swift worker, then downloads and verifies Cohere Transcribe 2 2
 
 #### System audio on macOS (experimental)
 
-On macOS 14.2 or newer, stop your server after speech setup and run `pnpm call && pnpm start`. Repeat this after updating the native helper in `speech/CallAudio/`. Microphone-only recording works without the helper.
+On macOS 14.2 or newer the CLI includes this helper. When running from source, run `pnpm call` after speech setup and after updating `speech/CallAudio/`. Microphone-only recording works without the helper.
 
 Mobber uses a [private Core Audio tap](https://developer.apple.com/documentation/coreaudio/catapdescription) to hear playback from **all apps on the Mac**, including notifications, other tabs and unrelated calls. No app selection is needed. Mobber cannot tell when a call ends and does not notify participants. Get everyone’s agreement, silence notifications and pause other media before you begin.
 
@@ -80,14 +98,15 @@ See [the capture test results](reports/Call%20audio.md) for what has been verifi
 
 ### 4. Enable Claude checkpoints (optional)
 
-Stop the server with **Control+C** and install the [Claude Code CLI](https://code.claude.com/docs/en/quickstart) on the operator's laptop. Sign in with a Claude subscription that includes Claude Code. Skip the login command if you're already signed in.
+Install the [Claude Code CLI](https://code.claude.com/docs/en/quickstart) on the operator's laptop. Sign in with a Claude subscription that includes Claude Code. Skip the login command if you're already signed in.
 
 ```sh
 claude --version
 claude auth login
 claude auth status --text
-pnpm start
 ```
+
+Choose **Setup → Check again**. If installation changed your shell path, restart Mobber from a new terminal.
 
 In a new session, select **Try a sample discussion → Checkpoint → Preview text**. Check the text, close the preview and select **Send to Claude**. The reply and any proposed design changes appear in the operator window. Mobber uses the signed-in subscription and requires no API key. Use a recent Claude Code release with structured output support. We tested with 2.1.350.
 
@@ -109,7 +128,7 @@ The **Corrections** bar sits beneath the recording controls. Use the model menu 
 ollama pull qwen3.5:9b
 ```
 
-The picker lists local Ollama tags installed on this Mac, including alternatives such as `qwen3.5:4b`. If the default is missing, choose an installed model or pull it first. Mobber starts a private loopback Ollama process with cloud disabled and never downloads models. Speech and local corrections share memory. Local checks wait for transcription and pause under macOS memory pressure.
+The picker lists local Ollama tags installed on this Mac, including alternatives such as `qwen3.5:4b`. If the default is missing, choose an installed model or pull it first. Mobber starts a private loopback Ollama process with cloud disabled and never downloads Ollama models. Speech and local corrections share memory. Local checks wait for transcription and pause under macOS memory pressure.
 
 The switch setting persists for local models in this session. To rehearse, add “Use the retry cue.” and “The retry queue is busy.” as separate notes, then select refresh. The model may suggest **cue → queue** or return no suggestions. If the model is unavailable, fix the setup and select refresh again.
 
@@ -138,7 +157,7 @@ This is an experiment in English technical vocabulary. Models can miss mistakes 
 | `pnpm` is missing or npm denies a global install | Replace `pnpm` in each command with `npx pnpm@10.34.9`, for example `npx pnpm@10.34.9 start`. |
 | Port 4317 is in use | Stop the other server or run `PORT=4320 pnpm start` on macOS and open [http://127.0.0.1:4320/](http://127.0.0.1:4320/). Sessions are specific to the browser profile and port. Return to the original address to see previous sessions. |
 | The level meter stays flat | Check Chrome's microphone permission for the local site, [macOS microphone access](https://support.apple.com/guide/mac-help/control-access-to-the-microphone-on-mac-mchla1b1e1fe/mac) for Chrome and the selected input device. |
-| Speech is unavailable | Stop the server, rerun `pnpm speech` and check for download or build errors. Run `pnpm start` after setup succeeds. |
+| Speech is unavailable | Open **Setup** and retry the download or choose **Verify and repair models**. Check Terminal for details. For a source build, rerun `pnpm speech` after worker changes. |
 | Claude won't start | Check `claude auth status --text` in the terminal that starts Mobber. Use your Claude subscription login. The app skips API-key authentication. |
 | **Choose a model** or **Unavailable** | Check `ollama list` or your Claude sign-in in the terminal running Mobber. Return to the operator window to refresh the lists. [Discovery caches results](docs/README.md#adding-a-model) for up to five minutes. Pick another available model or wait for the saved choice to return. |
 | **Check unavailable** | Open **Corrections** for details. Check local installation or Claude usage limits, then use refresh to retry. Recording and manual editing can continue. |
@@ -248,6 +267,13 @@ Nemotron tracks up to eight voices across clips, including after **Pause** and *
 - This POC uses English speech and the browser's default microphone. Rehearse with two people in the actual room. Check names and technical terms. Speech can be missed at clip boundaries. Unsaved audio is lost if the tab closes or processing fails.
 - Sessions, design versions, pending reviews and Claude session IDs use this browser's local storage. Space is limited. Export before clearing site data or if you see a save warning. Claude Code stores checkpoint and question history. Checkpoints, questions and opt-in Claude corrections send text to Anthropic and count against the signed-in account’s usage. Remote corrections run once per request or on the schedule you enable for the current session.
 - Vue 3 and TypeScript render the operator and projector views. The local Node server runs the speech worker, a private Ollama process for local corrections and the installed Claude CLI with tools disabled. [Conversation branching](conversation-branching.md) is future work.
+
+## Build a CLI archive or static demo
+
+Run these commands from a checkout after installing dependencies.
+
+- On an Apple silicon Mac, `pnpm pack:cli` builds the UI and Mac executables, bundles the server as JavaScript and writes `.mobber/chrisbruford-mobber-0.1.0.tgz`. Give the archive to operators. It contains no models, credentials or sessions. Run `pnpm test:cli` to install it offline in a temporary directory and check startup, assets and request restrictions. Neither command publishes anything.
+- `pnpm build:demo` writes a tour-only site to `.mobber/demo/`. Serve that directory over HTTPS or preview locally with `pnpm exec vite preview --outDir .mobber/demo --host 127.0.0.1`. Use a dedicated origin for a hosted demo. The tour runs entirely in the browser with fictional data. Exiting resets it.
 
 ## Checks
 

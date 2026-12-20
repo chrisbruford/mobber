@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { speechRoot, workerPath } from './setup.ts';
 
 function startWorker() {
-  const child = spawn('speech/.build/release/MobberSpeech', [], { stdio: ['pipe','pipe','inherit'] });
+  const child = spawn(workerPath, [], { cwd: speechRoot, stdio: ['pipe','pipe','inherit'] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   child.stdin.on('error', () => child.kill());
   child.on('error', () => child.stdout.destroy());
@@ -25,7 +26,7 @@ export async function transcribe(session: string, samples: Buffer, introduce?: s
   try {
     child.stdin.write([call ? session + ':call' : session, introduce, samples.toString('base64')].filter(Boolean).join(' ') + '\n');
     const line = await lines.next();
-    if (line.done) throw Error('Speech stopped. Run pnpm speech, then retry.');
+    if (line.done) throw Error('Speech stopped.');
     const result = JSON.parse(line.value);
     if (worker.session !== session) {
       worker.speakers.clear();
@@ -36,7 +37,7 @@ export async function transcribe(session: string, samples: Buffer, introduce?: s
   } catch {
     child.kill();
     worker = undefined;
-    throw Error('Speech unavailable. Run pnpm speech to prepare the local models.');
+    throw Error('Speech unavailable. Check recording setup and the terminal for details.');
   } finally {
     clearTimeout(timeout);
     busy = false;

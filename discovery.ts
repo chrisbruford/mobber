@@ -6,8 +6,8 @@ export function cachedModels(discover: () => Promise<ModelList>) {
   let last: ModelList = {ids:[]};
   let expires = 0;
   let pending: Promise<ModelList> | undefined;
-  return async () => {
-    if (Date.now() < expires) return last;
+  return async (refresh = false) => {
+    if (!refresh && Date.now() < expires) return last;
     return pending ??= discover().then(models => {
       expires = Date.now() + 300000;
       last = models;
