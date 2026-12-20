@@ -150,6 +150,8 @@ Claude checks send numbered transcript excerpts, selected dictionary terms and f
 
 This is an experiment in English technical vocabulary. Models can miss mistakes or confuse distinct products. Check the wording before accepting, especially names, quantities and commitments. See [how Mobber verifies a correction](docs/corrections.md) and the [workshop replay](local-corrections-plan.md#workshop-replay-19-december-2026).
 
+To compare models on your own meetings, [add an original transcript and validated corrections to the private benchmark](docs/correction-benchmark.md). You can rescore saved suggestions offline as you review more edits.
+
 ## Troubleshooting
 
 | Symptom | What to check |

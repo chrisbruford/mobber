@@ -20,6 +20,8 @@ Read [VISION.md](VISION.md) before changing the product experience. Start with w
 
 ## Verification
 
+For [correction benchmarks](docs/correction-benchmark.md), import the unedited session export with `pnpm benchmark:corrections add <id> <file>`. Keep cases outside Git under `~/.mobber/benchmarks/corrections/`. Record only explicit human decisions as confirmed or rejected. Keep inferred and uncertain edits separate. Run `pnpm benchmark:corrections check` and `pnpm benchmark:corrections score` after labelling. Never send meeting text to Claude without explicit permission for the case and model.
+
 Start with a failing example for a bug. Name the fault each test should catch and use the cheapest layer that observes it. Check results and side effects before the next action can hide them. After a refusal or cancellation, assert what stayed unchanged. Reuse a scenario when the setup and history match. Keep independent histories separate. Search for other callers and assertions that rely on the old behaviour.
 
 | Change | Check |

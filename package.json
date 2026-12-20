@@ -14,6 +14,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "start": "pnpm build && node server.ts",
     "test": "node --test test/*.test.ts",
+    "benchmark:corrections": "node test/correction-benchmark.ts",
     "test:cli": "node test/cli.check.ts",
     "test:design": "vite build --outDir .mobber/ui && node test/design.check.ts",
     "test:call": "node test/call.check.ts",

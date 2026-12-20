@@ -4,3 +4,4 @@ speech/.build/
 .mobber/
 chat.m
 .DS_Store
+/transcript_comparisons/

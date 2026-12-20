@@ -1,5 +1,7 @@
 # Whisper comparison for Mobber
 
+To compare transcript correction models on reviewed meeting exports, see the [private correction benchmark](docs/correction-benchmark.md).
+
 See the [follow-up experiments](reports/Local%20speech%20experiments.md) for speaker tracking, Cohere Transcribe 2, Parakeet Ultra and glossary results.
 
 **Keep `small.en` as the live default.** In the 16 December 2026 run it made 122 fewer word errors across two meetings. The median clip took 0.495 seconds to process with small and 1.207 seconds with medium. Both kept up with real time. Medium did better on scripted engineering statements and missed fewer whole clips.

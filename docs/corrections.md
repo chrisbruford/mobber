@@ -51,4 +51,4 @@ Rules default to **This session only**. Choosing **Personal** or **New project**
 
 The session export uses current wording. The design download omits the transcript. Neither export includes correction history, the queue or dictionaries. The projector receives no correction state. See [projection and exports](checkpoints.md#what-leaves-the-session).
 
-[Correction tests](../test/corrections.test.ts) cover evidence, retries, older sessions and exports. The [browser rehearsal](../test/design.check.ts) uses scripted replies for both providers. It checks the controls and privacy boundaries. Live models can disagree or miss the error entirely.
+[Correction tests](../test/corrections.test.ts) cover evidence, retries, older sessions and exports. The [browser rehearsal](../test/design.check.ts) uses scripted replies for both providers. It checks the controls and privacy boundaries. Live models can disagree or miss the error entirely. Use the [private correction benchmark](correction-benchmark.md) to add transcripts, record human decisions and compare models on the same cases.
