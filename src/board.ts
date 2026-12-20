@@ -27,7 +27,7 @@ export function boardFor(s: Session) {
 }
 
 export const roomKey = 'mobber.room';
-export type Board = ReturnType<typeof boardFor>;
+export type Board = ReturnType<typeof boardFor> & { layout: 'Split' | 'Grid' | 'Columns'; proposalSize: number };
 export type Capture = 'Recording' | 'Introducing' | 'Paused' | 'Mic off';
 export type Room = { capture: Capture; seconds: number } & ({ board: Board } | { slide: Slide });
 
@@ -39,12 +39,20 @@ export function exampleSession() {
     { speaker: 'Tom', time: 8, text: 'We agreed on at-least-once delivery. A replay could send duplicate notifications.' },
     { speaker: 'Mina', time: 15, text: 'If Billing is offline for three days, how far back can it replay?' },
   );
-  s.decisions.push('Publish lifecycle events', 'At-least-once delivery');
+  s.decisions.push('Publish lifecycle events', 'At-least-once delivery', 'Partition by account ID',
+    'Version each event schema', 'Store offsets per consumer');
   const points: [Section, string, number[]][] = [
     ['problem', 'Recover missed account updates after an outage.', [3]],
     ['architecture', 'Account service → Event bus → Billing, CRM', [1]],
+    ['questions', 'Who can start a replay?', []],
+    ['questions', 'Where do failed events go?', []],
+    ['questions', 'When do we need a snapshot?', []],
     ['questions', 'Who owns schema changes?', []],
     ['questions', 'How long can we replay?', [3]],
+    ['risks', 'A replay could delay live traffic', []],
+    ['risks', 'Older schemas may break CRM', []],
+    ['risks', 'Missed account deletions', []],
+    ['risks', 'Stale balances after recovery', []],
     ['risks', 'Duplicate notifications on replay', [2]],
   ];
   commitDesign(s, 'Example discussion', points.map(([section, text, sources]) =>

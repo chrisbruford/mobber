@@ -5,16 +5,16 @@ import LocalCorrections from './LocalCorrections.vue';
 import { useAudio } from './audio';
 import SpeechStats from './SpeechStats.vue';
 import { labels, type Mode, type Source } from './streams';
-import { editTurn, assignSpeaker, nameVoice, numberedVoice, speakerName, timestamp, transcriptBlocks, type Session, type Turn } from './session';
+import { editTurn, assignSpeaker, nameVoice, numberedVoice, renameVoice, speakerName, timestamp, transcriptBlocks, validSpeakerName, type Session, type Turn } from './session';
 import type { Capture } from './board';
 
-const props = defineProps<{ session: Session; expanded: boolean }>();
-const emit = defineEmits<{ busy: [value: boolean]; capture: [value: Capture] }>();
+const props = defineProps<{ session: Session; expanded: boolean; tour: boolean; playback: Turn[]; speechReady: boolean }>();
+const emit = defineEmits<{ busy: [value: boolean]; capture: [value: Capture]; setup: [] }>();
 const mode = ref<Mode>('mic');
 let confirmedMic = false;
 const introSource = ref<Source>('mic');
 const { start, pause, recording, starting, pending, engine, residentBytes, batches, inputs, sources, error,
-  active, sampleSeconds, introError, cancel } = useAudio(toRef(props, 'session'));
+  active, sampleSeconds, introError, cancel } = useAudio(toRef(props, 'session'), props.tour);
 const busy = computed(() => recording.value || starting.value || !!pending.value);
 watch(busy, value => emit('busy', value));
 const introductions = ref<HTMLDialogElement>();
@@ -25,6 +25,7 @@ const introOpen = ref(false);
 watch(() => recording.value ? (introOpen.value ? 'Introducing' : 'Recording') : props.session.seconds ? 'Paused' : 'Mic off',
   value => emit('capture', value), { immediate: true });
 function openIntroductions() {
+  if (!props.speechReady) return emit('setup');
   introName.value = '';
   introSource.value = mode.value === 'call' ? 'call' : 'mic';
   introError.value = '';
@@ -55,7 +56,11 @@ const text = ref('');
 const rename = ref(false);
 const current = ref<Turn>();
 const sections = ref<Turn[]>([]);
-const blocks = computed(() => transcriptBlocks(props.session));
+const blocks = computed(() => {
+  const rows = transcriptBlocks(props.session);
+  for (const { speaker, time, text } of props.playback) rows.push({ name: speaker, time, text, turns: [] });
+  return rows;
+});
 const voices = computed(() => [...new Set([...blocks.value.map(block => block.name), ...Object.values(props.session.names)])]);
 const speakers = computed(() => voices.value.filter(name => name !== 'Note' && name !== 'Unknown'));
 const picker = ref<HTMLDialogElement>();
@@ -63,6 +68,14 @@ const passage = ref<(typeof blocks.value)[number]>();
 const others = computed(() => speakers.value.filter(name => name !== passage.value?.name));
 const voiceName = ref('');
 const nameError = ref('');
+const mergeDialog = ref<HTMLDialogElement>();
+const merge = ref<{ from: string; to: string; confirm: () => void }>();
+
+async function askToMerge(names: { from: string; to: string }, retry: (confirmed: string) => void) {
+  merge.value = { ...names, confirm: () => retry(names.to) };
+  await nextTick();
+  mergeDialog.value?.showModal();
+}
 
 function openPicker(block: (typeof blocks.value)[number]) {
   passage.value = block;
@@ -71,8 +84,10 @@ function openPicker(block: (typeof blocks.value)[number]) {
   picker.value?.showModal();
 }
 
-function saveName() {
-  nameError.value = nameVoice(props.session, passage.value!.turns, voiceName.value) ?? '';
+function saveName(confirmed?: string) {
+  const result = nameVoice(props.session, passage.value!.turns, voiceName.value, confirmed);
+  if (typeof result === 'object') return askToMerge(result, saveName);
+  nameError.value = result ?? '';
   if (!nameError.value) void finishPicker();
 }
 
@@ -97,6 +112,7 @@ function initial(name: string) {
 function capture() {
   if (recording.value) pause();
   else if (starting.value) cancel();
+  else if (!props.speechReady) emit('setup');
   else if (mode.value === 'mic' && confirmedMic && props.session.seconds) void start('mic');
   else consent.value?.showModal();
 }
@@ -136,10 +152,11 @@ function correct(turn: Turn) {
   rename.value = false;
   void nextTick(() => editText.value?.focus());
 }
-function save() {
+function save(confirmed?: string) {
   const turn = current.value!;
   if (rename.value && Object.hasOwn(props.session.names, turn.speaker)) {
-    props.session.names[turn.speaker] = speaker.value.trim();
+    const conflict = renameVoice(props.session, turn.speaker, speaker.value.trim(), confirmed);
+    if (conflict) return askToMerge(conflict, save);
   } else if (speaker.value.trim() !== speakerName(props.session, turn)) {
     assignSpeaker(props.session, active.value, [turn], speaker.value.trim());
   }
@@ -147,22 +164,24 @@ function save() {
   edit.value?.close();
 }
 // On narrow screens the status line can wrap when transcription finishes.
-watch([() => props.session.turns.length, pending], async () => {
+watch([() => props.session.turns.length, pending, () => props.playback.at(-1)?.text], async ([,, words], [,, previous]) => {
   const el = list.value;
-  if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 90) {
+  if (el && (props.playback.length || el.scrollHeight - el.scrollTop - el.clientHeight < 90)) {
     await nextTick();
     el.scrollTop = el.scrollHeight;
+    if (words && !previous) el.scrollIntoView({ block: 'nearest' });
   }
 });
 </script>
 
 <template>
-  <SpeechStats :batches :engine :resident-bytes :pending="introOpen ? 0 : pending" :seconds="session.seconds" />
-  <div class="capture" :class="{ recording }">
+  <SpeechStats v-if="!tour" :batches :engine :resident-bytes :pending="introOpen ? 0 : pending" :seconds="session.seconds" />
+  <div v-if="tour" class="capture">Sample session · Microphone off</div>
+  <div v-else class="capture" :class="{ recording }">
     <div class="audio-row">
       <button class="record" @click="capture">
         <Pause v-if="recording"/><AudioLines v-else-if="mode === 'call'"/><Mic v-else/>
-        {{ introOpen && recording ? 'Introducing' : recording ? 'Pause' : starting ? 'Cancel' : session.seconds ? 'Resume' : 'Start recording' }}
+        {{ introOpen && recording ? 'Introducing' : recording ? 'Pause' : starting ? 'Cancel' : !speechReady ? 'Set up recording' : session.seconds ? 'Resume' : 'Start recording' }}
       </button>
       <select v-if="!recording && !starting" v-model="mode" aria-label="Recording source" class="source" @change="error = ''">
         <option v-for="(name,key) in labels" :key="key" :value="key">{{ name }}</option>
@@ -182,7 +201,7 @@ watch([() => props.session.turns.length, pending], async () => {
       <div class="capture-state">
         <span class="live" :aria-hidden="!recording">Recording</span>
         <span :aria-hidden="!starting || recording">Connecting…</span>
-        <span v-if="!recording && !starting">{{ session.seconds ? 'Paused' : 'Ready' }}</span>
+        <span v-if="!recording && !starting">{{ session.seconds ? 'Paused' : speechReady ? 'Ready' : 'Setup needed' }}</span>
       </div>
       <span v-if="pending && !introOpen">Transcribing {{ pending > 1 ? '('+pending+')' : '…' }}</span>
       <span v-else :title="engine || undefined"><ShieldCheck />Local transcription</span>
@@ -201,7 +220,7 @@ watch([() => props.session.turns.length, pending], async () => {
   </p>
   <slot />
   <section v-show="expanded" class="conversation" aria-label="Conversation">
-    <div ref="list" class="feed">
+    <div ref="list" class="feed" :aria-live="tour ? 'polite' : undefined" :aria-busy="!!playback.length">
       <div v-if="!session.turns.length" class="empty">
         <div class="illustration" aria-hidden="true">
           <div class="bubble left"><span></span><span></span><span></span></div>
@@ -217,7 +236,7 @@ watch([() => props.session.turns.length, pending], async () => {
           <template v-else>{{ initial(block.name) }}</template>
         </div>
         <div class="words">
-          <button v-if="numberedVoice(session, block.turns) || (block.name !== 'Note' && speakers.some(name => name !== block.name))"
+          <button v-if="block.turns.length && (numberedVoice(session, block.turns) || (block.name !== 'Note' && speakers.some(name => name !== block.name)))"
             class="speaker-switch" aria-haspopup="dialog" title="Change speaker"
             :aria-label="'Change speaker for ' + block.name + ' at ' + timestamp(block.time)"
             @click="openPicker(block)">
@@ -227,7 +246,7 @@ watch([() => props.session.turns.length, pending], async () => {
           <time>{{ timestamp(block.time) }}<template v-if="block.turns[0]?.call"> · System audio</template></time>
           <p>{{ block.text }}</p>
         </div>
-        <button class="icon" :aria-label="'Edit entry ' + (i+1)" @click="editBlock(block.turns)"><Pencil /></button>
+        <button v-if="block.turns.length" class="icon" :aria-label="'Edit entry ' + (i+1)" @click="editBlock(block.turns)"><Pencil /></button>
       </article>
     </div>
     <form class="compose" @submit.prevent="add">
@@ -293,18 +312,21 @@ watch([() => props.session.turns.length, pending], async () => {
         <strong>{{ passage.name }}</strong> <time>{{ timestamp(passage.time) }}</time>
         <p>{{ passage.text }}</p>
       </div>
-      <form v-if="numberedVoice(session, passage.turns)" class="name-voice" @submit.prevent="saveName">
+      <form v-if="numberedVoice(session, passage.turns)" class="name-voice" @submit.prevent="saveName()">
         <label for="voice-name">Name {{ passage.name }}</label>
         <div class="row">
-          <input id="voice-name" v-model="voiceName" placeholder="Speaker name" autocomplete="off"
+          <input id="voice-name" v-model="voiceName" list="voice-names" placeholder="Type or choose a name" autocomplete="off"
             :aria-invalid="!!nameError" aria-describedby="name-scope" maxlength="80" required @input="nameError = ''">
+          <datalist id="voice-names">
+            <option v-for="name in speakers.filter(validSpeakerName)" :key="name" :value="name" />
+          </datalist>
           <button class="primary" :disabled="!voiceName.trim()">Save name</button>
         </div>
-        <p id="name-scope">This updates every {{ passage.name }} entry and future matches in this session.</p>
+        <p id="name-scope">This updates every {{ passage.name }} entry and future matches in this session. You can confirm a merge if the name is already in use.</p>
         <p v-if="nameError" role="alert">{{ nameError }}</p>
       </form>
       <div v-if="others.length" role="group" aria-labelledby="assign-label">
-        <strong id="assign-label">Assign this paragraph to</strong>
+        <strong id="assign-label">Assign only this paragraph to</strong>
         <button v-for="name in others" :key="name"
           class="speaker-option" @click="moveTo(name)">
           <span aria-hidden="true" class="avatar" :class="'voice'+(voices.indexOf(name) % 4)">{{ initial(name) }}</span>
@@ -320,7 +342,7 @@ watch([() => props.session.turns.length, pending], async () => {
         <time>{{ timestamp(turn.time) }}</time><span>{{ turn.text }}</span>
       </button>
     </div>
-    <form v-else @submit.prevent="save">
+    <form v-else @submit.prevent="save()">
       <label>Speaker<input v-model="speaker" maxlength="80" list="speaker-names" required></label>
       <datalist id="speaker-names">
         <option v-for="name in voices" :key="name" :value="name" />
@@ -332,5 +354,14 @@ watch([() => props.session.turns.length, pending], async () => {
       <label>Text<textarea ref="editText" v-model="text" rows="5" required></textarea></label>
       <button class="primary" :disabled="!speaker.trim() || !text.trim()">Save changes</button>
     </form>
+  </dialog>
+  <dialog ref="mergeDialog" aria-labelledby="merge-title" aria-describedby="merge-details" @close="merge = undefined">
+    <h2 id="merge-title">Merge speakers?</h2>
+    <p id="merge-details"><strong>{{ merge?.to }}</strong> is already in this session. Merge only if <strong>{{ merge?.from }}</strong> is the same person. All past and future entries for this voice will use <strong>{{ merge?.to }}</strong>.</p>
+    <p>If they’re different people, cancel and add a surname or initial.</p>
+    <div class="row">
+      <button class="plain" autofocus @click="mergeDialog?.close()">Cancel</button>
+      <button class="primary" @click="mergeDialog?.close(); merge?.confirm()">Merge</button>
+    </div>
   </dialog>
 </template>

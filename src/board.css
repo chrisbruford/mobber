@@ -1,10 +1,14 @@
+.board-layout { display: flex; padding: 3px; background: #f1f2f8; border-radius: 11px }
+.board-layout button { padding: 6px 12px; min-height: 32px; gap: 7px; color: #505872; border-radius: 8px }
+.board-layout button[aria-pressed=true] { background: white; color: var(--purple); box-shadow: 0 1px 4px #24214526 }
 .board {
-  flex: 1; min-width: 0; container-type: inline-size;
-  display: grid; grid-template-columns: minmax(0, 1.57fr) minmax(225px, 1fr);
+  flex: 1; min-width: 0; container-type: inline-size; position: relative;
+  --panes: minmax(0, var(--proposal-track)) minmax(0, var(--notes-track));
+  display: grid; grid-template-columns: var(--panes);
   grid-template-rows: minmax(0, 1fr) auto;
   background: white; border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
 }
-.board > * { font-size: clamp(15px, 1.88cqw, 23px); min-width: 0 }
+.board > * { font-size: clamp(15px, min(1.88cqw, 2.1vh), 23px); min-width: 0 }
 .board-label { display: flex; align-items: center; gap: .55em; min-height: 2em }
 .board-label h2 { font-size: 1.06em; letter-spacing: -.025em }
 .board-label h2 svg { width: 1.15em; height: 1.15em; color: var(--purple) }
@@ -12,6 +16,21 @@
 .board-label button { margin-left: auto; min-width: 30px; min-height: 30px; padding: 5px }
 .board-label button svg { width: 16px; height: 16px }
 .board-label .icon { margin-right: -6px }
+.board-divider {
+  position: absolute; grid-area: 1 / 1 / 2 / 2; z-index: 1;
+  display: grid; place-items: center; touch-action: none; user-select: none;
+}
+[data-layout=Split] .board-divider { inset: 0 -10px 0 auto; width: 20px; cursor: col-resize }
+[data-layout=Columns] .board-divider { grid-column: 1/-1; inset: auto 0 -10px; height: 20px; cursor: row-resize }
+.board-divider svg {
+  box-sizing: content-box; width: 16px; height: 16px; border-radius: 8px; background: white;
+  border: 1px solid #abb0c7; color: #545e7d; pointer-events: none;
+}
+[data-layout=Split] .board-divider svg { padding-block: 7px }
+[data-layout=Columns] .board-divider svg { padding-inline: 7px }
+.board-divider:is(:hover, :focus-visible, :active) svg { background: var(--purple); border-color: var(--purple); color: white }
+.board-divider:focus-visible { outline: none }
+.board-divider:focus-visible svg { outline: 3px solid #8075ef; outline-offset: 2px }
 .proposal {
   display: flex; flex-direction: column; padding: 2.3cqw 2.6cqw; overflow: auto;
   background: radial-gradient(#d9dbee 1px, transparent 1px) center / 1.15em 1.15em #fafbff;
@@ -22,9 +41,12 @@
 .board-start h3 { font-size: 1.45em; letter-spacing: -.035em; margin-bottom: .5em }
 .board-start > svg { width: 2.6em; height: 2.6em; color: var(--purple); stroke-width: 1.6 }
 .proposal-text { display: grid; gap: 1em }
+.board-notes li span, .proposal-text p {
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 .proposal-text p {
   background: #fff; font-weight: 540; font-size: 1.14em; line-height: 1.42; letter-spacing: -.02em;
-  border-left: 3px solid var(--purple); padding: .7em .95em;
+  border-left: 3px solid var(--purple); padding: .7em .95em; -webkit-line-clamp: 4;
 }
 .proposal-text p:first-child { font-size: 1.36em; font-weight: 610 }
 .flow { --link: clamp(32px, 6cqw, 74px); --wire: #777ca4; font-size: 1.12em }
@@ -64,22 +86,71 @@ dialog .node { padding-block: .5em }
   content: ''; position: absolute; top: -8px; left: calc(50% - 5px);
   border: 5px solid transparent; border-bottom: none; border-top: 8px solid var(--wire);
 }
-.board-notes { border-left: 1px solid var(--line); padding-inline: 2.7cqw; overflow: auto; display: flex; flex-direction: column }
-.board-notes section { padding: .9em 0; display: grid; align-content: center; flex: 1 0 auto }
-.board-notes section + section { border-top: 1px solid var(--line) }
-.board-notes ul { list-style: none; padding: 0; margin: 0 }
-.board-notes li { display: flex; gap: .6em; align-items: flex-start; line-height: 1.36; margin-top: .55em }
-.board-notes li span, .proposal-text p {
-  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+.board-notes { display: flex; flex-direction: column; min-height: 0 }
+.board-notes section {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  padding: .85em 2.3cqw; --accent: var(--purple);
 }
-.proposal-text p { -webkit-line-clamp: 4 }
-.board-notes li svg { flex: none; height: 1.34em; width: 1em; color: var(--purple) }
-.notes-decisions li svg { color: #08755e; stroke-width: 3 }
-.notes-risks li svg { color: #a35413 }
-.board-notes .unfilled { color: var(--muted); margin-top: .4em; font-size: .92em }
-.board-notes small { font-size: .82em; white-space: nowrap }
+.board-notes .notes-decisions { --accent: #08755e }
+.board-notes .notes-risks { --accent: #a35413 }
+.board-notes h2 svg { color: var(--accent) }
+.board-notes small {
+  font-size: .85em; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, white);
+  text-align: center; min-width: 1.65em; line-height: 1.65; padding-inline: .35em; border-radius: 1em;
+}
+.board-notes .unfilled { color: var(--muted); margin-top: .3em; font-size: .92em }
+.board-notes ul { overflow: auto; padding: 0; margin: .25em 0 0; list-style: none }
+.board-notes li { line-height: 1.32; padding: .32em 0 }
+.board-notes li + li { border-top: 1px solid var(--line) }
+.board-notes li:first-child { padding-top: 0 }
+.board-notes li:last-child { padding-bottom: 0 }
+@media (min-width: 621px) {
+  .board[data-layout=Split] .flow { font-size: clamp(.95em, calc(var(--proposal-size) * 1em / 40), 1.35em) }
+  .board[data-layout=Split] .flow:has(.flow-row:nth-child(4)) { font-size: clamp(.95em, calc(var(--proposal-size) * 1em / 45), 1.2em) }
+  [data-layout=Split] .board-notes { border-left: 1px solid var(--line) }
+  [data-layout=Split] .board-notes section { flex: 1; justify-content: center; padding-block: .25em }
+  [data-layout=Split] .board-notes section + section { border-top: 1px solid var(--line) }
+  [data-layout=Split] .board-notes ul { list-style: disc; padding-left: 1.2em; margin: 0 }
+  [data-layout=Split] .board-notes li { padding: 0; line-height: 1.22; border: 0 }
+  [data-layout=Split] .board-notes li + li { margin-top: .14em }
+  .board-notes li::marker { color: var(--accent) }
+  [data-layout=Grid], [data-layout=Columns] { gap: 1px; background: var(--line) }
+  [data-layout=Grid] .board-notes, [data-layout=Columns] .board-notes { display: contents }
+  .board-notes section { background: white }
+  [data-layout=Grid] { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(2, minmax(0, 1fr)) auto }
+  [data-layout=Grid] .flow { --link: 1.2em; font-size: 1em }
+  [data-layout=Grid] .flow .node { padding-block: .38em }
+  [data-layout=Grid] .flow:has(.flow-row:nth-child(4)) { --link: 1em; font-size: .92em }
+  [data-layout=Grid] .flow:has(.flow-row:nth-child(4)) .node { padding-block: .24em }
+  [data-layout=Columns] { grid-template-columns: repeat(3, 1fr); grid-template-rows: var(--panes) auto }
+  [data-layout=Columns] .proposal { grid-column: 1/-1 }
+  [data-layout=Columns] .proposal-text { grid-auto-flow: column; grid-auto-columns: 1fr }
+  .board[data-layout=Columns] .flow {
+    display: flex; justify-content: center; align-items: center;
+    font-size: clamp(.95em, calc(var(--proposal-size) * 1em / 37.5), min(1.35em, 2.65cqw));
+  }
+  [data-layout=Columns] .flow-row { flex-direction: column; min-width: 0; gap: .38em }
+  [data-layout=Columns] .flow-row + .flow-row { padding: 0 0 0 var(--link) }
+  [data-layout=Columns] .flow-row + .flow-row::before { width: var(--link); height: 2px; left: 0; top: 50% }
+  [data-layout=Columns] .flow-row + .branch::before { width: calc(var(--link) / 2) }
+  [data-layout=Columns] .station { padding: 0 }
+  [data-layout=Columns] .station .node { width: 100%; padding: .48em .85em }
+  [data-layout=Columns] .branch .node { padding-block: .24em }
+  [data-layout=Columns] .branch .station::before { top: 50%; left: calc(var(--link) / -2); width: calc(var(--link) / 2); height: 2px }
+  [data-layout=Columns] .branch .station::after { left: calc(var(--link) / -2); top: -.2em; bottom: -.2em; height: auto; width: 2px }
+  [data-layout=Columns] .branch .station:first-child::after { top: 50% }
+  [data-layout=Columns] .branch .station:last-child::after { bottom: 50% }
+  [data-layout=Columns] .flow-row + .flow-row .node::before { top: calc(50% - 3px); left: -7px; transform: rotate(-90deg) }
+  .board:not([data-layout=Split]) .proposal { padding: .55em 2.3cqw }
+  .board:not([data-layout=Split]) .flow { padding-block: .2em }
+  .board:not([data-layout=Split]) .board-start { display: flex; flex-wrap: wrap; justify-content: center; padding-block: .2em }
+  .board:not([data-layout=Split]) .board-start > svg { display: none }
+  .board:not([data-layout=Split]) .board-start h3 { width: 100%; margin: 0; font-size: 1.2em }
+  .board:not([data-layout=Split]) .proposal-text { padding-block: .3em; gap: .4em }
+  .board:not([data-layout=Split]) .proposal-text p { padding: .4em .65em; font-size: 1em }
+}
 .discussing {
-  grid-column: 1/-1; background: #222944; color: white; padding: 1.1em 1.4em;
+  grid-column: 1/-1; background: #222944; color: white; padding: .85em 1.4em;
   display: flex; align-items: center; gap: 1em;
 }
 .discussing > svg { width: 1.6em; height: 1.6em; color: #b9b6ff; flex: none }
@@ -107,10 +178,9 @@ dialog .node { padding-block: .5em }
 .projector .board { border-radius: 0; border: 0 }
 .projector:has(.board) { height: 100dvh }
 .projector .board > * { font-size: clamp(17px, min(1.72vw, 3.05vh), 52px) }
-.projector .board-notes section { padding-block: .4em }
-.projector .board-notes .board-label { min-height: 1.4em }
-.projector .board-notes:has(.notes-risks li:nth-child(2)) { font-size: clamp(17px, min(1.7vw, 2.75vh), 48px) }
-.projector .board-notes li { margin-top: .4em; line-height: 1.3 }
+.projector .board-label { min-height: 1.4em }
+.projector .board-notes { font-size: clamp(17px, min(1.7vw, 2.75vh), 48px) }
+.projector [data-layout=Split] .board-notes { font-size: clamp(17px, min(1.7vw, 2.55vh), 48px) }
 .projector .proposal { padding-block: 2.5vh }
 .projector .flow { padding-block: .5em }
 .projector .node { padding-block: .66em }
@@ -125,23 +195,37 @@ dialog .node { padding-block: .5em }
 }
 @container (max-width: 675px) {
   .branch .node { padding-inline: .65em }
-  .branch .node svg, .board-label h2 svg { display: none }
+  .branch .node svg, .proposal h2 svg { display: none }
   .board-label h2 { font-size: 15px }
   .board-notes section { padding-block: .6em }
+  .board-notes h2 { gap: 4px }
+  .board-notes .board-label { gap: 4px }
+}
+@media (max-width: 980px) {
+  .board-layout button span { display: none }
+  .board-layout button { padding-inline: 8px }
 }
 @media (max-width: 900px) {
-  .columns .board { flex: none; width: 100%; grid-template-rows: 1fr auto; min-height: 460px }
+  .columns .board { flex: none; width: 100%; min-height: 460px }
+  .columns .board:not([data-layout=Columns]) { grid-template-rows: auto }
   .title input:not([type=checkbox]) { width: 65% }
   .projector header { flex-wrap: wrap; padding: 15px 4vw }
 }
+@media (min-width: 621px) and (max-width: 820px) {
+  .bar { gap: 4px; flex-wrap: wrap; height: auto; min-height: 70px }
+  .bar > button { padding-inline: 6px }
+  .bar .plain span { display: none }
+}
+@media (min-width: 621px) and (max-width: 900px) {
+  .columns [data-layout=Columns] { height: clamp(510px, 75dvh, 720px) }
+}
 @media (max-width: 620px) {
+  .board-layout:not(.sharing), .board-divider { display: none }
   .board { grid-template-columns: 100%; grid-template-rows: auto }
   .board .proposal { padding: 16px; min-height: 290px }
-  .board-notes { border: 0; padding-inline: 18px }
-  .board-notes section { padding-block: 12px }
+  .board-notes section { padding: 12px 18px; border-top: 1px solid var(--line) }
   .discussing { padding: 16px }
   .discussing > svg { display: none }
-  .columns .board { grid-template-rows: auto }
   .title input:not([type=checkbox]) { width: 100% }
   .projector header h1 { flex-basis: 100% }
   .projector:has(.board) { height: auto }

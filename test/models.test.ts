@@ -73,8 +73,7 @@ test('concurrent lookups share a scan, failed refresh retains the last scan and 
   t.mock.timers.tick(300000);
   assert.deepEqual(await read(),list);
   assert.equal(scans,2);
-  t.mock.timers.tick(300000);
-  assert.deepEqual(await read(),{ids:[]});
+  assert.deepEqual(await read(true),{ids:[]},'Check again must bypass the cache after an installation');
   assert.deepEqual(await cachedModels(async () => { throw Error('offline'); })(),{ids:[]});
 });
 

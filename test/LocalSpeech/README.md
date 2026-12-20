@@ -2,13 +2,13 @@
 
 Run from Mobber’s root on Apple silicon. The comparison uses the existing Whisper small.en and SpeakerKit models, Swift 6, Python 3.9+, ffmpeg, and macOS voices Daniel and Samantha. See [the baseline](../../BENCHMARK.md) for setup, annotation and recording URLs. Keep the original three small.en JSONL files for the hash checks. A clean checkout must first run the baseline or copy the original inputs and logs. There is no need to stop Mobber. Avoid recording or heavy use of the Mac when comparing timings.
 
-The four [FluidAudio 0.18.7](https://github.com/FluidInference/FluidAudio/releases/tag/v0.18.7) weight sets use about 5.5 GB. [fetch.py](../../speech/fetch.py) pins the Hugging Face revisions, verifies every model file and keeps them under `.mobber/models/`. The build adds a separate Swift package in this test folder. [build.sh](build.sh) reuses the app’s Swift voice matcher and audio preparation. Rebuild after changes to the worker. The benchmark never opens a microphone or contacts Claude.
+The four [FluidAudio 0.18.7](https://github.com/FluidInference/FluidAudio/releases/tag/v0.18.7) weight sets use about 5.5 GB. [setup.ts](../../setup.ts) pins the Hugging Face revisions, verifies every model file and keeps them under `.mobber/models/`. The build adds a separate Swift package in this test folder. [build.sh](build.sh) reuses the app’s Swift voice matcher and audio preparation. Rebuild after changes to the worker. The benchmark never opens a microphone or contacts Claude.
 
 ```sh
 for id in ES2004a TS3003a; do
   curl -fL --retry 4 --retry-delay 5 "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/$id/audio/$id.Array1-01.wav" -o ".mobber/benchmark/$id.Array1-01.wav"
 done
-python3 speech/fetch.py --all
+node setup.ts --all
 sh test/LocalSpeech/build.sh
 python3 -B test/LocalSpeech/prepare.py
 sh test/LocalSpeech/run.sh nemotron small nano cohere ultra glossary

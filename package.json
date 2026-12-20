@@ -6,12 +6,16 @@
   "engines": { "node": ">=24" },
   "packageManager": "pnpm@10.34.9",
   "scripts": {
-    "call": "mkdir -p .mobber && swiftc -O speech/CallAudio/AudioTap.swift speech/CallAudio/main.swift -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker speech/CallAudio/Info.plist -o .mobber/MobberSystemAudio",
-    "speech": "swift build --package-path speech -c release && python3 speech/fetch.py && speech/.build/release/MobberSpeech --setup",
+    "call": "mkdir -p .mobber && swiftc -target arm64-apple-macosx14.0 -O speech/CallAudio/AudioTap.swift speech/CallAudio/main.swift -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker speech/CallAudio/Info.plist -o .mobber/MobberSystemAudio",
+    "speech": "pnpm build:speech && node setup.ts",
+    "build:speech": "swift build --package-path speech -c release --disable-automatic-resolution",
+    "pack:cli": "pnpm build && pnpm build:speech && pnpm call && node package-cli.ts",
+    "build:demo": "vite build --mode demo --base ./ --outDir .mobber/demo",
     "build": "vue-tsc --noEmit && vite build",
     "start": "pnpm build && node server.ts",
     "test": "node --test test/*.test.ts",
     "benchmark:corrections": "node test/correction-benchmark.ts",
+    "test:cli": "node test/cli.check.ts",
     "test:design": "vite build --outDir .mobber/ui && node test/design.check.ts",
     "test:call": "node test/call.check.ts",
     "test:speech": "node test/speech.check.ts"

@@ -23,6 +23,40 @@ async function scene(name: string) {
   if (record) await pause(2600);
 }
 
+async function checkExampleLayout(layout: string) {
+  await browser('wait', '--fn', `document.querySelector('.board')?.dataset.layout === '${layout}'`);
+  const counts = await browser('eval', `[...document.querySelectorAll('.board-notes ul')].map(list => list.children.length)`);
+  assert.deepEqual(JSON.parse(counts), [5, 5, 5]);
+  assert.equal((await browser('eval', `[...document.querySelectorAll('.proposal, .board-notes ul')]
+    .every(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) &&
+    document.querySelector('.discussing').getBoundingClientRect().bottom <= innerHeight + 1`)).trim(), 'true',
+    `${layout} should fit the flow, all 15 highlights and the topic at 1280 × 720`);
+}
+
+async function resizeProposal(split: boolean) {
+  const divider = '.board-divider';
+  const rect = JSON.parse(await browser('eval', 'document.querySelector(".board-divider").getBoundingClientRect().toJSON()'));
+  const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+  await browser('mouse', 'move', String(x), String(y));
+  await browser('mouse', 'down', 'left');
+  await browser('mouse', 'move', String(x + (split ? 200 : 0)), String(y + (split ? 0 : 200)));
+  await browser('mouse', 'up', 'left');
+  assert.equal((await browser('get', 'attr', divider, 'aria-valuenow')).trim(), '65');
+  await browser('focus', divider);
+  await browser('press', split ? 'ArrowLeft' : 'ArrowUp');
+  assert.equal((await browser('get', 'attr', divider, 'aria-valuenow')).trim(), '63');
+  const ratio = split
+    ? 'document.querySelector(".proposal").clientWidth / document.querySelector(".board").clientWidth'
+    : 'document.querySelector(".proposal").clientHeight / document.querySelector(".discussing").offsetTop';
+  assert.equal((await browser('eval', `Math.round(100 * ${ratio})`)).trim(), '63');
+  await browser('tab', 't2');
+  await browser('wait', '--fn', `Math.round(100 * ${ratio}) === 63`);
+  assert.equal((await browser('get', 'count', divider)).trim(), '0');
+  await browser('tab', 't1');
+}
+
+const requests: string[] = [];
+let setupAttempts = 0;
 const checks: string[] = [];
 const correctionRequests: {path?:string; model:unknown}[] = [];
 let claudeModels = ['claude-sonnet-5-5','claude-haiku-5-5','claude-fable-5-2'];
@@ -65,7 +99,17 @@ const challenge = {
 const server = await preview({
   configFile: false, build: { outDir: '.mobber/ui' }, preview: { host: '127.0.0.1', port: 0 },
   plugins: [{ name: 'sample-discussion', configurePreviewServer({ middlewares }) {
-    middlewares.use('/models/local', (_req,res) => res.end(JSON.stringify(['qwen3.5:9b','qwen3.5:4b','team/reader:7b'])));
+    middlewares.use((req, _res, next) => {
+      if (req.method === 'POST' || req.url === '/speakers') requests.push(req.url!);
+      next();
+    });
+    middlewares.use('/setup', (req,res) => {
+      if (req.url === '/speech' && ++setupAttempts === 1) {
+        return res.end(JSON.stringify({supported:true,installed:true,progress:'Preparing sample files'}));
+      }
+      res.end(JSON.stringify({ supported:true, installed:true, ready:setupAttempts > 1, failed:setupAttempts === 1 }));
+    });
+    middlewares.use('/models/local', (_req,res) => res.end(JSON.stringify(setupAttempts ? ['qwen3.5:9b','qwen3.5:4b','team/reader:7b'] : [])));
     middlewares.use('/models/claude', (_req,res) => {
       if (claudeModels.includes('claude-haiku-5-5')) res.setHeader('X-Default-Model','claude-haiku-5-5');
       res.end(JSON.stringify(claudeModels));
@@ -114,7 +158,7 @@ const server = await preview({
       clips.push(source);
       if (captures === 3) await finishClip.promise;
       const turn = source === 'call' ? { text: 'Remote first.', start: 0.1 } : { text: 'Local second.', start: 0.2 };
-      res.end(JSON.stringify({ turns: [turn], engine: 'Cohere 2B + Nemotron', residentBytes: 4 * 2 ** 30 }));
+      res.end(JSON.stringify({ turns: [{ ...turn, speaker: 'voice-' + clips.length }], engine: 'Cohere 2B + Nemotron', residentBytes: 4 * 2 ** 30 }));
     });
     middlewares.use('/checkpoint', async (req, res) => {
       let body = '';
@@ -132,7 +176,130 @@ try {
   if (record || shots) await mkdir(out, { recursive: true });
   await browser('open', server.resolvedUrls!.local[0]!);
   await browser('set', 'viewport', '1360', '860');
+  await browser('wait', '--text', 'Take the tour');
+  if (!record) {
+    await scene('00-welcome');
+    const saved = await browser('eval', 'localStorage.getItem("mobber.sessions.v1")');
+    async function tourCue(selector: string, animation = 'tour-pulse') {
+      const result = await browser('eval', `(() => {
+        const targets = [...document.querySelectorAll('button, textarea, .desk')]
+          .filter(el => getComputedStyle(el).getPropertyValue('--tour-ring') &&
+            !getComputedStyle(el.parentElement).getPropertyValue('--tour-ring'));
+        if (targets.length !== 1 || !targets[0].matches('${selector}')) return false;
+        const style = getComputedStyle(targets[0]);
+        return style.boxShadow !== 'none' && style.animationName === '${animation}';
+      })()`);
+      assert.equal(result.trim(), 'true', 'Only the next tour action should be highlighted: ' + selector);
+    }
+    await click('Take the tour');
+    await tourCue('.tour .primary');
+    await click('Next');
+    await tourCue('.bar .dark');
+    await click('Share live board');
+    await browser('tab', 't2');
+    await browser('wait', '--text', 'Event bus');
+    await browser('tab', 't1');
+    await tourCue('.proposal button');
+    const stillPulsing = await browser('eval', `(() => {
+      const button = document.querySelector('.proposal button');
+      const [pulse] = button.getAnimations();
+      if (!pulse) return false;
+      pulse.currentTime = 12000;
+      const shadow = getComputedStyle(button).boxShadow;
+      pulse.currentTime += 500;
+      return getComputedStyle(button).boxShadow !== shadow;
+    })()`);
+    assert.equal(stillPulsing.trim(), 'true', 'Edit flow should still pulse after time spent looking at the projector');
+    await scene('00-edit-flow');
+    await click('Edit flow');
+    await tourCue('dialog[open] textarea');
+    await browser('fill', 'dialog[open] textarea', 'Account service -> Event bus -> Billing, CRM, Reporting');
+    await tourCue('dialog[open] .primary');
+    await click('Save changes');
+    await tourCue('.tour .primary');
+    await browser('set', 'viewport', '1280', '720');
+    await click('Play discussion');
+    await tourCue('.desk');
+    const spoken = async () => JSON.parse(await browser('eval',
+      '[...document.querySelectorAll(".turn .words p")].slice(3).map(p => p.textContent)'));
+    assert.equal((await browser('get', 'count', '.desk-actions .primary:disabled')).trim(), '1');
+    await browser('wait', '--text', 'The event bus retains');
+    const [partial] = await spoken();
+    assert.match(partial, /^The event bus retains/);
+    assert.doesNotMatch(partial, /Billing/);
+    await browser('set', 'media', 'light', 'reduced-motion');
+    await tourCue('.desk', 'none');
+    await browser('set', 'media', 'light');
+    await scene('00-discussion');
+    await browser('wait', '--text', 'What if Billing');
+    await tourCue('.desk');
+    assert.equal((await browser('eval', `document.querySelector(".turn:last-child p").getBoundingClientRect().bottom <=
+      document.querySelector(".feed").getBoundingClientRect().bottom`)).trim(), 'true', 'New speech should stay visible');
+    assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.room")'), /The event bus retains|What if Billing/);
+    await browser('wait', '--text', 'offline for longer than a week');
+    assert.deepEqual(await spoken(), ['The event bus retains seven days of updates. Billing can replay the last three.', 'What if Billing is offline for longer than a week?']);
+    await tourCue('.desk-actions .primary');
+    await browser('set', 'viewport', '1360', '860');
+    await scene('00-tour');
+    await click('Sample checkpoint');
+    await tourCue('.review-link');
+    await click('Review 1 design change');
+    await tourCue('dialog[open] .primary');
+    await click('Apply 1 change');
+    await browser('wait', '--text', 'Record a decision');
+    await tourCue('.notes-decisions button');
+    await browser('click', '.notes-decisions button');
+    await tourCue('dialog[open] textarea');
+    await browser('fill','dialog[open] textarea','Keep events for seven days');
+    await tourCue('dialog[open] .primary');
+    await click('Approve decision');
+    await browser('wait','--text','Finish tour');
+    await tourCue('.bar [aria-label="Export Markdown"]');
+    await browser('set','media','light','reduced-motion');
+    await tourCue('.bar [aria-label="Export Markdown"]', 'none');
+    await browser('set','media','light');
+    assert.match(await browser('get','text','.board'),/Keep events for seven days/);
+    assert.equal(await browser('eval','localStorage.getItem("mobber.sessions.v1")'),saved);
+    assert.deepEqual(requests, [], 'the tour must never contact speech, providers or setup');
+    await click('Finish tour');
+  } else await click('Skip tour and start a session');
   await browser('wait', '--text', 'Try a sample discussion');
+  await browser('set', 'viewport', '1280', '720');
+  await click('Set up recording');
+  await browser('wait', '--fn', `document.querySelector('dialog[open]')?.innerText.includes('Pending') &&
+    !document.querySelector('dialog[open]').innerText.includes('Checking')`);
+  const setupLabels = async () => JSON.parse(await browser('eval',
+    '[...document.querySelectorAll(".setup-status")].map(el => el.textContent.trim())'));
+  assert.deepEqual(await setupLabels(), ['Ready','Pending','Not tested','Ready','No models']);
+  assert.equal(setupAttempts,0);
+  await scene('00-setup');
+  await click('Download speech models');
+  await browser('wait','--text','Preparing sample files');
+  assert.equal((await setupLabels())[1], 'Preparing');
+  await browser('press','Escape');
+  await click('Setup');
+  await browser('wait','--text','Setup failed');
+  assert.equal((await setupLabels())[1], 'Needs attention');
+  assert.equal((await browser('eval', 'document.querySelector("dialog[open]").scrollHeight <= document.querySelector("dialog[open]").clientHeight')).trim(), 'true',
+    'Setup should still show the footer after a failed download at 1280 × 720');
+  await scene('00-setup-error');
+  assert.deepEqual(clips, []);
+  await click('Retry download');
+  await browser('wait','--text','Cohere and Nemotron ready');
+  await browser('eval', 'navigator.mediaDevices.getUserMedia = async () => { throw Error("Permission denied") }');
+  await click('Test microphone access');
+  assert.equal((await setupLabels())[2], 'Needs attention');
+  await browser('eval', `navigator.mediaDevices.getUserMedia = async () => ({
+    getTracks: () => [{stop() { window.released = true; }}]
+  })`);
+  await click('Test microphone access');
+  assert.equal((await browser('eval','window.released')).trim(), 'true');
+  assert.deepEqual(await setupLabels(), ['Ready','Ready','Allowed','Ready','Ready']);
+  assert.equal((await browser('get','count','.setup-status .lucide-circle-check')).trim(),'5');
+  await scene('00-setup-ready');
+  await browser('press','Escape');
+  await browser('set', 'viewport', '1360', '860');
+  await browser('wait','--text','Start recording');
   if (record) await browser('record', 'start', resolve(out, 'design.mp4'), '--cursor');
   await click('Try a sample discussion');
   assert.match(await browser('get','text','.local-strip select'),/team\/reader:7b/);
@@ -247,6 +414,21 @@ try {
   await scene('06-projector');
   await browser('tab', 't1');
   await browser('set', 'viewport', '1280', '720');
+  for (const layout of ['Split', 'Grid', 'Columns']) {
+    await click(layout + ' layout');
+    await checkExampleLayout(layout);
+    await scene('06-operator-' + layout);
+    await browser('tab', 't2');
+    await checkExampleLayout(layout);
+    await scene('06-projector-' + layout);
+    await browser('tab', 't1');
+    if (layout === 'Grid') assert.equal((await browser('get', 'count', '.board-divider')).trim(), '0');
+    else await resizeProposal(layout === 'Split');
+  }
+  await browser('press', 'Home');
+  assert.equal((await browser('get', 'attr', '.board-divider', 'aria-valuenow')).trim(), '30');
+  await click('Split layout');
+  assert.equal((await browser('get', 'attr', '.board-divider', 'aria-valuenow')).trim(), '63');
   await click('Edit discussion topic');
   await browser('fill', 'dialog[open] textarea', 'Private draft');
   assert.doesNotMatch(await browser('eval', 'localStorage.getItem("mobber.room")'), /Private draft/);
@@ -690,6 +872,37 @@ try {
     await browser('wait', '--text', 'Paused');
     assert.equal(await statusX(), recordingX, 'pausing must not shift the local transcription label');
     assert.deepEqual(clips, ['mic', 'call', 'call', 'call']);
+    await browser('set', 'viewport', '1024', '768');
+    await browser('click', '.turn:nth-child(3) .speaker-switch');
+    await browser('fill', '#voice-name', 'Chris');
+    await click('Save name');
+    assert.equal((await browser('get', 'text', '.turn:nth-child(3) .speaker-switch')).trim(), 'Chris');
+    await browser('focus', '.turn:last-child .speaker-switch');
+    await browser('press', 'Enter');
+    assert.equal((await browser('get', 'attr', '#voice-names option', 'value')).trim(), 'Chris');
+    await browser('fill', '#voice-name', 'Chris');
+    await browser('press', 'Enter');
+    assert.match(await browser('get', 'text', '#merge-details'), /Chris.*Speaker 4/s);
+    assert.equal((await browser('eval', 'document.activeElement.textContent.trim()')).trim(), '"Cancel"');
+    await browser('press', 'Enter');
+    assert.equal((await browser('get', 'value', '#voice-name')).trim(), 'Chris');
+    assert.equal((await browser('get', 'text', '.turn:last-child .speaker-switch')).trim(), 'Speaker 4');
+    await click('Save name');
+    await click('Merge');
+    assert.equal((await browser('get', 'count', '.turn')).trim(), '3');
+    assert.match(await browser('get', 'text', '.turn:last-child'), /Chris.*Remote first\. Remote first\./s);
+    await click('Edit entry 2');
+    await browser('fill', 'input[list="speaker-names"]', 'chris');
+    await browser('click', 'dialog[open] .check input');
+    await browser('fill', 'dialog[open] textarea', 'A private draft.');
+    await click('Save changes');
+    assert.match(await browser('get', 'text', '#merge-details'), /Chris.*Speaker 1/s);
+    await browser('press', 'Escape');
+    assert.equal((await browser('get', 'value', 'dialog[open] textarea')).trim(), 'A private draft.');
+    assert.match(await browser('get', 'text', '.turn:nth-child(2)'), /Speaker 1.*Local second\./s);
+    await browser('fill', 'input[list="speaker-names"]', 'Chris B');
+    await click('Save changes');
+    assert.match(await browser('get', 'text', '.turn:nth-child(2)'), /Chris B.*A private draft\./s);
     await click('Introduce speakers');
     assert.equal((await browser('get', 'value', 'dialog[open] select')).trim(), 'call');
     assert.match(await browser('get', 'text', 'dialog[open]'), /all apps/);
@@ -706,6 +919,39 @@ try {
     await click('Geeks');
     await browser('wait', '--text', '0 batches');
     assert.doesNotMatch(await stats(), /Nemotron|GiB/);
+
+    // Return to an older session without optional fields after leaving the tour early.
+    const legacy = {id:crypto.randomUUID(),title:'Earlier board',turns:[],seconds:0,names:{},reviews:[],decisions:['Keep the original']};
+    await browser('eval', `localStorage.setItem("mobber.sessions.v1", JSON.stringify([${JSON.stringify(legacy)}, ...JSON.parse(localStorage.getItem("mobber.sessions.v1"))]))`);
+    await browser('reload');
+    await browser('wait','--text','Keep the original');
+    assert.equal((await browser('get','count','.welcome')).trim(),'0');
+    const saved = await browser('eval','localStorage.getItem("mobber.sessions.v1")');
+    async function replayDiscussion() {
+      await click('Switch or start a session');
+      await click('Replay the tour');
+      await click('Next');
+      await click('Skip step');
+      await browser('wait', '--text', 'Add a consumer');
+      await click('Skip step');
+      await click('Play discussion');
+    }
+    await replayDiscussion();
+    await click('Show full transcript');
+    await browser('wait', '--text', 'Catch up the room');
+    assert.equal((await browser('get', 'count', '.turn')).trim(), '5');
+    assert.match(await browser('get', 'text', '.feed'), /offline for longer than a week/);
+    await browser('press','Tab');
+    await browser('press','Enter');
+    await browser('wait','--text','Keep the original');
+    assert.equal(await browser('eval','localStorage.getItem("mobber.sessions.v1")'),saved);
+    await replayDiscussion();
+    await browser('wait', '--text', 'The event bus retains');
+    await click('Exit tour');
+    await browser('wait','--text','Keep the original');
+    assert.equal((await browser('get', 'count', '.turn')).trim(), '0');
+    assert.equal(await browser('eval','localStorage.getItem("mobber.sessions.v1")'),saved);
+    assert.equal((await browser('eval','localStorage.getItem("mobber.room")')).trim(),'null');
   }
   console.log('Checkpoint, review, retry, session isolation, room board, projector privacy and Ask Claude passed.');
 } finally {

@@ -1,6 +1,6 @@
 ---
 name: mobber-ui
-description: Rehearse Mobber's design workflow and capture repeatable operator screenshots with fictional checkpoints. Use for UI regression checks, visual review or before-and-after screenshots.
+description: Rehearse Mobber's design workflow and capture repeatable operator screenshots with fictional checkpoints. Use for UI regression checks, visual review and every PR with UI changes.
 ---
 
 # Review the operator UI
@@ -14,3 +14,9 @@ Start with the projector shot. Can a late arrival read the current proposal, the
 Inspect the relevant shots at their original size. Check for clipped actions, confusing selection states and content that should stay private. For a comparison, save the first set outside the output folder before rerunning. The same filenames are reused.
 
 For another state, adapt the sample or the `scene()` calls in [the walkthrough](../../../test/design.check.ts) locally. Keep reusable cases, with assertions immediately after the relevant action. For example, check the accepted design after reload and inspect what the next prompt omits. Preserve separate browser histories for unrelated sessions. Keep temporary shots and one-off fixtures out of the commit.
+
+## Screenshots for UI pull requests
+
+Follow the [PR requirements](../../../AGENTS.md#pull-requests). Capture the base revision first, then repeat the same steps on the PR revision with the same data and viewport. Check for browser errors before comparing the images.
+
+Embed the reviewed images with descriptive alt text under **Screenshots** in the PR body. Use GitHub attachments or publish only the selected images on a separate `pr-assets/<topic>` branch and link to the raw files by commit SHA. Keep review images out of the feature diff. Open the rendered PR and check every image loads.
