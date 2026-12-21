@@ -2,6 +2,31 @@
 
 [Product vision](VISION.md) · [Interactive C4 explorer](docs/mobber-c4.html)
 
+## Quickstart
+
+The minimum steps to get local transcription, Claude checkpoints and local transcript corrections. You need an Apple silicon Mac with macOS 14 or later, about 8 GB free for speech plus room for the Ollama model, and a Claude subscription that includes Claude Code.
+
+1. Install the [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) (`xcode-select --install`), [Node.js 24+](https://nodejs.org/en/download), the [Claude Code CLI](https://code.claude.com/docs/en/quickstart) and [Ollama](https://ollama.com/download). Open Ollama once so its server runs.
+2. Run these commands in Terminal:
+
+   ```sh
+   npm install --global pnpm@10.34.9
+   git clone https://github.com/chrisbruford/mobber.git
+   cd mobber
+   pnpm install --frozen-lockfile
+   pnpm speech                # builds the speech worker and downloads the models
+   claude auth login          # skip if already signed in
+   ollama pull qwen3.5:9b     # default local correction model
+   pnpm start
+   ```
+
+3. When Terminal shows `Mobber ready at http://127.0.0.1:4317`, open [http://127.0.0.1:4317/](http://127.0.0.1:4317/) in Chrome. Skip the tour.
+4. **Transcribe:** choose **Sessions → New session**, then **Start recording → Start microphone**. Allow microphone access. Get consent from the room first.
+5. **Claude summary:** choose **Checkpoint → Send to Claude**. The reply appears in the operator window only.
+6. **Local corrections:** in the **Corrections** bar under the recording controls, check that the model menu shows **Qwen 3.5 9B** with a shield. Turn on the switch for checks about once a minute, or select refresh for one check now. Select **Corrections** to review suggestions.
+
+If **Setup** reports a problem, see [Troubleshooting](#troubleshooting). Each step is explained in full under [Run from source](#run-from-source).
+
 Mobber gives engineers a [shared design board](#the-room-board) on the projector and a private operator view on one laptop. It transcribes locally, tracks speakers and keeps a [living design document](#living-design-document). The team decides when to invite Claude into the discussion.
 
 If a technical term sounds wrong, edit the clip yourself or [ask for spelling suggestions](#5-enable-transcript-corrections-optional). Checks are off by default. Use an installed Ollama model for a local check, or ask Claude to check text through your subscription.
