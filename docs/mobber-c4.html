@@ -254,7 +254,7 @@ const DIAGRAMS = {
         detail:'Node launches a private loopback process with cloud access disabled. It checks the loaded model and context size. The browser gives pending speech priority.',to:'corrections',files:['inference.ts']},
       {id:'cli',col:2,row:2,icon:'chat',kind:'External CLI',name:'Claude Code',
         text:'Lists Claude models and sends approved text to Anthropic.',
-        detail:'Node checks the subscription and starts a restricted, tool-free command. Questions and checkpoints can resume a previous conversation. Correction calls start fresh with session persistence disabled.',to:'models',files:['claude.ts']}
+        detail:'Node checks the subscription and starts a restricted command. It has no tools unless the operator turned on linked files, folders or MCP servers. Questions and checkpoints can resume a previous conversation. Correction calls start fresh with session persistence disabled.',to:'models',files:['claude.ts']}
     ],
     edges:[
       ['ui','storage','Saves JSON'], ['storage','room','Room updates'], ['ui','node','Local HTTP'],
@@ -284,7 +284,7 @@ const DIAGRAMS = {
         text:'Lists local tags and checks text with cloud access off.',
         detail:'Install the chosen tag with ollama pull before use. Node starts a temporary process for discovery and a separate private runner for checks. Mobber never downloads a correction model.',to:'corrections',files:['inference.ts']},
       {id:'cli',col:1,row:2,icon:'chat',kind:'Local process',name:'Claude Code',
-        text:'Uses the signed-in subscription with tools disabled.',
+        text:'Uses the signed-in subscription. Reads linked sources only when they are on.',
         detail:'Discovery asks the CLI for models without a meeting prompt. Checkpoints and questions can resume a conversation. Every correction call starts fresh with session persistence disabled.',to:'models',files:['claude.ts']},
       {id:'remote',col:2,row:2,icon:'cloud',kind:'Remote service',name:'Anthropic',
         text:'Processes the prompt using the operator’s subscription.',
@@ -499,8 +499,8 @@ speech:{
         text:'Sends the prompt, optional model and resume ID to Node.',
         detail:'Send to Claude submits the previewed context. Checkpoint and Ask Claude remember separate models. Shortcuts and follow-ups use the Ask model. Changing models preserves the conversation. Advanced context can start a new one.',related:'models',files:['src/Desk.vue','server.ts']},
       {id:'cli',col:2,row:0.22,icon:'chat',kind:'claude.ts · checkpoint',name:'Claude Code',
-        text:'Checks subscription login and starts a tool-free CLI call.',
-        detail:'Node removes API-key environment overrides, verifies first-party subscription auth and runs claude --print with tools disabled. It sends the prompt on stdin and supplies the structured output schema. The child has a three-minute timeout.',files:['claude.ts']},
+        text:'Checks subscription login and starts a restricted CLI call.',
+        detail:'Node removes API-key environment overrides, verifies first-party subscription auth and runs claude --print with tools disabled. It sends the prompt on stdin and supplies the structured output schema. The child has a three-minute timeout. With linked sources on, Claude can only read those sources, for up to ten minutes, and Mobber removes citations that Claude did not open.',files:['claude.ts','sources.ts','evidence.ts']},
       {id:'stream',col:2,row:1.78,icon:'code',kind:'streamedAnswer',name:'Response stream',
         text:'Forwards preview text, then a final structured answer.',
         detail:'The browser buffers incomplete JSON lines. A partial reply never advances sent markers. A disconnect, stop or malformed challenge leaves the draft available for retry. Invalid proposed edits can be dropped while preserving a complete answer.',files:['claude.ts','src/Desk.vue']},

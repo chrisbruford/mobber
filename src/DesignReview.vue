@@ -4,6 +4,7 @@ import { Check, Pencil, X } from '@lucide/vue';
 import { applySuggestions, changedSource, dismissSuggestions, type Review, type Session } from './session';
 import { designItems, maxItemLength, sections, stale, type Suggestion } from './design';
 import Sources from './Sources.vue';
+import References from './References.vue';
 import Flow from './Flow.vue';
 import { flowSteps } from './board';
 
@@ -70,6 +71,7 @@ function discard() {
         <ins v-else-if="!change.remove">{{ change.text }}</ins>
         <Flow v-if="diagrams[index] && change.selected" :steps="diagrams[index]" />
         <Sources :session :lines="change.sources" />
+        <References :references="change.references" />
       </section>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>

@@ -2,7 +2,7 @@
 
 Mobber runs on one operator’s laptop. **The browser owns the meeting.** Node serves the UI and connects it to native processes. A Swift worker converts audio into attributed text. Corrections can run locally through Ollama. Claude sees selected text when the operator sends a request or enables recurring Claude corrections. The projector shows what the operator chooses to share.
 
-[Setup and operation](../README.md) · [Product vision](../VISION.md) · [Audio and speakers](audio.md) · [Transcript corrections](corrections.md) · [Claude and the design](checkpoints.md) · [Interactive C4 explorer](mobber-c4.html)
+[Setup and operation](../README.md) · [Product vision](../VISION.md) · [Audio and speakers](audio.md) · [Transcript corrections](corrections.md) · [Claude and the design](checkpoints.md) · [Linked sources](sources.md) · [Interactive C4 explorer](mobber-c4.html)
 
 ## Follow one idea through the system
 
@@ -117,6 +117,7 @@ flowchart TB
 | Model discovery | [useModels.ts](../src/useModels.ts), [models.ts](../src/models.ts), [discovery.ts](../discovery.ts) | Load each provider independently, display short labels and check explicit IDs against the provider list. |
 | Transcript corrections | [LocalCorrections.vue](../src/LocalCorrections.vue), [useCorrections.ts](../src/useCorrections.ts), [inference.ts](../inference.ts), [corrections.ts](../src/corrections.ts) | The operator picks a model and reviews verified suggestions. Correction requests leave the checkpoint conversation and sent markers alone. |
 | Requests and reviews | [Desk.vue](../src/Desk.vue), [claude.ts](../claude.ts), [DesignReview.vue](../src/DesignReview.vue), [ChallengeList.vue](../src/ChallengeList.vue) | The desk owns request state. The session stores completed answers, pending proposals and review outcomes. |
+| Linked sources | [LinkedSources.vue](../src/LinkedSources.vue), [useLinked.ts](../src/useLinked.ts), [sources.ts](../sources.ts), [evidence.ts](../evidence.ts) | The server keeps the list and tokens. A session keeps IDs. See [Linked sources](sources.md). |
 | Working design | [Design.vue](../src/Design.vue), [design.ts](../src/design.ts) | Replay revisions by item ID. Save a manual edit, apply a batch or restore an earlier version. |
 | Room display | [board.ts](../src/board.ts), [Board.vue](../src/Board.vue), [Projector.vue](../src/Projector.vue) | Both views render the same selected board. Only the operator gets editing controls. |
 
@@ -128,6 +129,7 @@ flowchart TB
 | `localStorage["mobber.dictionaries.v1"]` | Personal and project dictionaries with short terms, rules and counts | Other sessions on this origin can opt in to the same dictionary. Session rules still apply. |
 | `localStorage["mobber.room"]` | Capture status and elapsed time plus either a board or a slide | Written during sharing. Cleared on session switch, clear screen, operator startup and page hide. |
 | Operator components | Raw sample buffers, in-flight work, drafts, previews, diagnostics, correction undo and permission for recurring Claude checks | In memory. Reloading or switching sessions ends recurring Claude checks. |
+| `~/.mobber/sources.json` and the Keychain | [Linked sources](sources.md#what-is-saved-and-where) and their tokens | Survive a restart. Removed with the source. |
 | Swift worker | Voice references, anonymous tracks and model state | Pause preserves them. Audio for a different session resets the voice state. Worker exit drops it. |
 | Node and Ollama | Model lists and a private local runner | Node caches each list independently. Disabling checks, leaving the session or reaching the idle timeout releases the runner. |
 | Claude Code | Checkpoint and question history | Mobber keeps a conversation ID for resuming. Correction calls run with session persistence disabled and never resume that thread. |
@@ -155,7 +157,11 @@ flowchart TB
 | `POST /speech` | Mono Float32 samples, `X-Source` of `mic` or `call` | Clip-relative turns, optional warning, engine and worker memory. |
 | `POST /system-audio` | Empty body | Continuous binary stream of mono Float32 playback samples at 16 kHz. Closing the request releases the tap. |
 | `POST /models/local` and `POST /models/claude` | Empty body, optional `X-Refresh: 1` to bypass cached discovery | JSON array of model IDs. Claude includes the resolved default ID in the `X-Default-Model` response header when available. |
-| `POST /checkpoint` | JSON with `prompt` and optional `session`, `challenge` and Claude `model` | Newline-delimited JSON with optional deltas, then a completed answer or error. |
+| `POST /checkpoint` | JSON with `prompt` and optional `session`, `challenge`, Claude `model`, `sources` IDs and `investigate` text | Newline-delimited JSON with optional deltas, opened sources and notices, then a completed answer or error. |
+| `POST /sources`, `/sources/pick`, `/sources/remove` | Empty body, or `id` to remove | Saved sources without tokens, and the IDs just added. `pick` opens the macOS file window. |
+| `POST /sources/servers` | Empty body | Names and addresses of the MCP servers in the operator's Claude setup. |
+| `POST /sources/check` | `name`, `url`, `auth` and optional `token` | Tools with their labels, and a check ID. |
+| `POST /sources/add` | The check ID and chosen `tools` | Same as `/sources`. Refuses tools that make changes. |
 | `POST /corrections` | [Numbered text, progress, selected rules and optional focus](corrections.md#follow-a-check), `X-Session` owner UUID and optional local `X-Model` | Check state and verified proposals when complete. Omitting the header selects Qwen 3.5 9B if installed. |
 | `POST /corrections/claude` | Same payload and owner, with a required Claude `X-Model` | Same response. Each call starts a fresh CLI request with session persistence disabled. |
 | `POST /corrections/stop` | `X-Session` owner UUID | Cancels that owner’s check and releases its local runner. |
@@ -181,6 +187,7 @@ See [what each action sends](corrections.md#choose-where-the-text-goes) for the 
 | --- | --- | --- |
 | Corrections or model discovery | `pnpm test` | [Correction](../test/corrections.test.ts) and [model](../test/models.test.ts) tests cover evidence, retries and provider selection. `pnpm test:design` exercises all three menus and remote opt-in with scripted replies. |
 | Session, board, prompt or revision rules | `pnpm test` | [Session](../test/session.test.ts), [board](../test/board.test.ts), [challenge](../test/challenge.test.ts) and [design](../test/design.test.ts) tests exercise the rules without Vue. |
+| Linked sources or Claude launch settings | `pnpm test` | [Source tests](../test/sources.test.ts) use fake commands. [`pnpm test:sources`](../test/sources.check.ts) uses the real CLI and Keychain with fictional files. |
 | Vue interactions or projection | `pnpm build` | [`pnpm test:design`](../test/design.check.ts) runs a separate preview with scripted Claude replies, a synthetic audio stream and a second window. |
 | Capture or speaker attribution | [Speech setup](../README.md#quick-start) and `pnpm test` | [`pnpm test:speech`](../test/speech.check.ts) uses synthetic voices. [`pnpm test:call`](../test/call.check.ts) exercises a test tap after `pnpm call`. |
 

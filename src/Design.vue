@@ -4,6 +4,7 @@ import { Check, ChevronRight, CircleCheck, Download, History, MonitorUp, Pencil,
 import { designItems, designMarkdown, maxItemLength, restoreDesign, saveItem, sectionKeys, sections, type Item, type Section } from './design';
 import { type Review, type Session } from './session';
 import Sources from './Sources.vue';
+import References from './References.vue';
 import Flow from './Flow.vue';
 import { flowSteps } from './board';
 
@@ -78,6 +79,7 @@ function restore(version: number) {
           <div>
             <p>{{ item.text }}</p>
             <Sources :session :lines="item.sources" />
+            <References :references="item.references" />
           </div>
           <button class="icon" :aria-label="'Edit ' + sections[key] + ' · ' + item.text.slice(0, 45)"
             @click="edit(key, item)"><Pencil /></button>

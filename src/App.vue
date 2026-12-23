@@ -4,9 +4,11 @@ import { ChevronDown, Columns2, Columns3, Download, Grid2x2, Monitor, MonitorOff
 import Board from './Board.vue';
 import { boardFor, exampleSession, roomKey, type Capture, type Room } from './board';
 import Desk from './Desk.vue';
+import LinkedSources from './LinkedSources.vue';
 import Setup from './Setup.vue';
 import Tour from './Tour.vue';
 import { refreshModels } from './useModels';
+import { updateSources } from './useLinked';
 import { exportDesign } from './design';
 import { exportNotes, newSession, type Session, type Slide } from './session';
 
@@ -22,6 +24,7 @@ if (!sessions.value.length) sessions.value.push(newSession());
 const session = computed(() => tour.value ?? sessions.value[0]!);
 const dialog = ref<HTMLDialogElement>();
 const desk = ref<InstanceType<typeof Desk>>();
+const linked = ref<InstanceType<typeof LinkedSources>>();
 const layouts = { Split: Columns2, Grid: Grid2x2, Columns: Columns3 };
 const layout = ref<keyof typeof layouts>('Split');
 const sizes = ref({ Split: 45, Grid: 50, Columns: 37.5 });
@@ -53,7 +56,11 @@ function clearRoom() {
 clearRoom();
 watch(operating, (active, _, cleanup) => {
   if (!active) return;
-  const refresh = () => refreshModels();
+  const refresh = () => {
+    refreshModels();
+    // The dialog reports a fault. A server that is restarting keeps the last list.
+    updateSources().catch(() => {});
+  };
   refresh();
   window.addEventListener('focus', refresh);
   cleanup(() => window.removeEventListener('focus', refresh));
@@ -101,7 +108,7 @@ function switchTo(target: 'new' | 'example' | number) {
   if (busy.value) return;
   clearRoom();
   const selected = typeof target === 'number' ? sessions.value.splice(target, 1)[0]!
-    : target === 'example' ? exampleSession() : newSession();
+    : target === 'example' ? exampleSession() : newSession(undefined, session.value.linked);
   sessions.value.unshift(selected);
   dialog.value?.close();
 }
@@ -160,6 +167,7 @@ window.addEventListener('beforeunload', event => {
       <input v-model.lazy="session.title" aria-label="Session title" maxlength="100" @blur="session.title = session.title.trim() || 'Untitled session'">
       <span v-if="presenting" class="saved" role="status"><i></i>{{ presenting === 'board' ? 'Sharing saved board changes' : 'On projector · ' + presenting.heading }}</span>
       <span v-else-if="!saveFailed" class="saved"><i></i>Saved in this browser</span>
+      <LinkedSources v-if="operating" ref="linked" :session />
     </div>
     <div class="columns">
       <Board :board operator :reviewing :can-open-example="operating && !busy" @example="switchTo('example')"
@@ -167,7 +175,7 @@ window.addEventListener('beforeunload', event => {
         @edit="desk?.editItem($event)" @decide="desk?.recordDecision()"
         @topic="topic = session.topic ?? ''; topicDialog?.showModal()" />
       <Desk v-if="!welcome" ref="desk" :key="session.id" :session :save-failed :tour="!!tour"
-        :speech-ready="!!setup?.ready" @setup="setup?.open()" @audio-busy="audioBusy = $event" @capture="capture = $event"
+        :speech-ready="!!setup?.ready" @setup="setup?.open()" @sources="linked?.open()" @audio-busy="audioBusy = $event" @capture="capture = $event"
         @busy="reviewing = $event" @show="show" @download="download(true)"/>
     </div>
   </main>

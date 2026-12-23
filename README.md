@@ -240,6 +240,19 @@ Each heading shows the total. Scroll a list to see older items, or focus it with
 5. At a natural pause, select **Checkpoint** to recap changes and surface the next question. Or choose **Ask Claude** to explore a question in your own words, with shortcuts for **Summarise**, **Challenge**, **Prototype** and **Draft ADR**. You can use either independently. A prototype is a code example for review. Mobber cannot run it.
 6. Use **Preview text** to inspect the request. **Send to Claude** submits this request to Anthropic. Remote corrections have their own controls. Review proposed edits before applying them. **Record decision → Approve decision** adds what the team agreed to the decision log.
 
+### Link sources for Claude
+
+Claude can read files, folders and MCP servers such as Linear, GitHub and Notion while it answers. You add a source once. It stays on this Mac, and each session chooses which sources are on.
+
+1. Select **Sources** beside the session title.
+2. Choose **File or folder** and pick it in the macOS window. Or choose **MCP server**, pick one from your Claude setup or paste its address, then paste a read-only token. Mobber keeps the token in your Keychain.
+3. For a server, choose the tools that Claude can use. Tools that make changes stay off.
+4. Tick or clear a source to turn it on or off in this session. New sessions start with the same choice.
+
+**Ask Claude → Briefing** summarises what the sources say before the meeting starts. For **Challenge**, **Investigate in depth** checks the code, past decisions and tickets separately first. It is slower and uses more of your subscription. Expand a reference under an answer, challenge or change to see the lines Claude opened.
+
+What Claude reads goes to Anthropic, including secrets that someone committed to a repo. Claude cannot open `.env` files, `.git` or files that Git ignores in a linked folder. See [Linked sources](docs/sources.md) for the limits.
+
 ## Living design document
 
 Each session has one working document. Use **Design → Add item** to capture the problem, requirements, constraints, proposed architecture, assumptions, open questions and risks. Use the pencil to edit an item, move it to another section or remove it. All of this works without Claude.
@@ -293,7 +306,7 @@ Nemotron tracks up to eight voices across clips, including after **Pause** and *
 - Attribution is an estimate. A close match between two names can appear as **Unknown**. Short turns, similar voices, overlapping speech and changes of microphone position can still cause mistakes.
 - This POC uses English speech and the browser's default microphone. Rehearse with two people in the actual room. Check names and technical terms. Speech can be missed at clip boundaries. Unsaved audio is lost if the tab closes or processing fails.
 - Sessions, design versions, pending reviews and Claude session IDs use this browser's local storage. Space is limited. Export before clearing site data or if you see a save warning. Claude Code stores checkpoint and question history. Checkpoints, questions and opt-in Claude corrections send text to Anthropic and count against the signed-in account’s usage. Remote corrections run once per request or on the schedule you enable for the current session.
-- Vue 3 and TypeScript render the operator and projector views. The local Node server runs the speech worker, a private Ollama process for local corrections and the installed Claude CLI with tools disabled. [Conversation branching](conversation-branching.md) is future work.
+- Vue 3 and TypeScript render the operator and projector views. The local Node server runs the speech worker, a private Ollama process for local corrections and the installed Claude CLI. Claude has no tools unless you [link a source](#link-sources-for-claude). [Conversation branching](conversation-branching.md) is future work.
 
 ## Build a CLI archive or static demo
 
@@ -304,7 +317,7 @@ Run these commands from a checkout after installing dependencies.
 
 ## Checks
 
-Run `pnpm test` for session, correction, model discovery, checkpoint and document tests. Run `pnpm build` for the type-checked production build.
+Run `pnpm test` for session, correction, model discovery, checkpoint, linked source and document tests. Run `pnpm build` for the type-checked production build.
 
 For an optional browser walkthrough, install [agent-browser](https://github.com/vercel-labs/agent-browser) with Chromium and run `pnpm test:design`. It starts a separate local preview with a fictional discussion and scripted Claude replies. It checks model selection, correction review and undo, projector privacy, editing, reload, a second checkpoint, restore, retry, discard and session isolation. It needs no microphone, speech models or Claude account.
 
@@ -312,6 +325,8 @@ For an optional browser walkthrough, install [agent-browser](https://github.com/
 - `pnpm test:design --record` records the walkthrough in `.mobber/tour/design.mp4` and requires ffmpeg.
 
 See [Working on Mobber](AGENTS.md) for testing guidance and the shared project skills.
+
+`pnpm test:sources` checks linked sources with the real Claude CLI, your Keychain and fictional files. It takes about a minute and uses some of your Claude subscription.
 
 After speech setup, `pnpm test:speech` uses macOS voices Samantha and Daniel plus ffmpeg to check that names stick across different clip lengths, speaker changes and interrupted sentences. It also checks sample rejection, ambiguous voices and session isolation. Run `MOBBER_WHISPER_MODEL=small.en pnpm test:speech` to check the fallback. Neither speech test records the room.
 

@@ -25,7 +25,7 @@ sequenceDiagram
         Node->>Node: Check ID against Claude list
     end
     Node->>CLI: Check subscription
-    Node->>CLI: Use selected model or CLI default without tools
+    Node->>CLI: Use selected model or CLI default, with linked sources only
     opt Leading answer is available
         CLI-->>Node: Partial JSON
         Node-->>UI: Preview text deltas
@@ -60,7 +60,7 @@ The Mobber session UUID identifies a local meeting. The separate Claude conversa
 
 ### The process and stream boundary
 
-[`server.ts`](../server.ts) validates the request, including the optional conversation UUID and a 200,000-character prompt limit. [`claude.ts`](../claude.ts) removes the API key, auth token and base URL environment overrides from its child environment. It checks `claude auth status --json` for a signed-in, first-party Claude subscription before launching `claude --print`. The CLI runs with tools disabled, a restricted configuration and a three-minute timeout. The prompt goes through stdin. Transcript text is quoted as data and the system instructions tell Claude to treat it as untrusted.
+[`server.ts`](../server.ts) validates the request, including the optional conversation UUID and a 200,000-character prompt limit. [`claude.ts`](../claude.ts) removes the API key, auth token and base URL environment overrides from its child environment. It checks `claude auth status --json` for a signed-in, first-party Claude subscription before launching `claude --print`. Unless the session has [linked sources](sources.md), the CLI runs with tools disabled, a restricted configuration and a three-minute timeout. The prompt goes through stdin. Transcript text is quoted as data and the system instructions tell Claude to treat it as untrusted.
 
 The CLI emits streaming JSON. `streamedAnswer()` previews only the leading `answer` string when it can decode it. Mobber’s HTTP response uses newline-delimited JSON. The browser buffers incomplete lines across network chunks. A partial answer is transient.
 
@@ -92,7 +92,7 @@ A structured proposal has a section, a numbered target, plain text and transcrip
 ```
 
 1. **Resolve against the snapshot.** [`parseSuggestions()`](../src/design.ts) interprets target zero as an addition. A positive target refers to the item’s one-based position in the submitted design. Empty text for an existing target requests removal. Mobber retains the original item and its stable ID. A target position is meaningful only within that request.
-2. **Check the evidence.** Every proposed edit needs transcript sources. The parser checks section, target, length, repeated targets and line bounds. `finishReview()` rejects citations to omitted lines and saves the cited strings for comparison. The checks establish that a line was available. A person still needs to decide whether it supports the claim.
+2. **Check the evidence.** Every proposed edit needs transcript sources. With [linked sources](sources.md#evidence) on, a verified reference also counts. The parser checks section, target, length, repeated targets and line bounds. `finishReview()` rejects citations to omitted lines and saves the cited strings for comparison. The checks establish that a line was available. A person still needs to decide whether it supports the claim.
 3. **Review privately.** [`DesignReview.vue`](../src/DesignReview.vue) shows the proposed wording and [source references](../src/Sources.vue). `changedSource()` detects transcript corrections. `stale()` detects changed or removed target items. Conflicting edits cannot be applied. Closing the review preserves pending edits, selections and wording for later.
 4. **Commit the selection.** `applySuggestions()` rechecks the evidence. `commitDesign()` validates the whole batch, including duplicate items within a section, before appending one revision. Applying clears the pending batch, including unchecked suggestions. Discarding clears the batch without changing the design. Both preserve the original answer.
 
@@ -100,7 +100,7 @@ A structured proposal has a section, a numbered target, plain text and transcrip
 
 ## Why challenges have separate actions
 
-A risk Claude imagines can be worth exploring without any transcript evidence. For Challenge requests, [`claude.ts`](../claude.ts) asks for a short overview and one to three structured entries. [`parseChallenges()`](../src/challenge.ts) accepts only the risk, question and test text from each entry. Any separately proposed design edits still need sources.
+A risk Claude imagines can be worth exploring without any transcript evidence. For Challenge requests, [`claude.ts`](../claude.ts) asks for a short overview and one to three structured entries. [`parseChallenges()`](../src/challenge.ts) accepts only the risk, question and test text from each entry. Any separately proposed design edits still need sources. With linked sources on, an entry can also carry verified references.
 
 [`ChallengeList.vue`](../src/ChallengeList.vue) keeps the operator’s actions in `review.challengeState` keyed by entry index. The original answer stays in `review.challenges` and `review.text`.
 
@@ -120,6 +120,10 @@ A risk Claude imagines can be worth exploring without any transcript evidence. F
 | Session export | [`exportNotes()`](../src/session.ts) adds original answers including dismissed challenges, focus text and the numbered transcript with its current wording. |
 
 Neither Markdown file includes the stored original wording field, correction queue, dictionary, revision log, pending edit list or internal Claude IDs. An old answer can still quote earlier wording. [`Markdown.vue`](../src/Markdown.vue) renders answers with HTML, links, images and automatic links disabled. Design fields use `plainText()` when formatted for Markdown.
+
+A resumed conversation uses the instructions of the current request. Claude Code otherwise repeats the first request's instructions, so `claudeArgs()` passes `--system-prompt-snapshot off`.
+
+[Linked sources](sources.md#evidence) appear in both exports and on projected answers and documents. The live board leaves them out.
 
 ## Check a change
 

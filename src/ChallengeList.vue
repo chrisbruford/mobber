@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { Check, MessageSquare, Plus, X } from '@lucide/vue';
-import { addChallenge, challengePrompt, stateFor, type Destination } from './challenge';
+import { addChallenge, challengePrompt, stateFor, type Challenge, type Destination } from './challenge';
 import { maxItemLength, sections } from './design';
 import type { Review, Session } from './session';
 import Markdown from './Markdown.vue';
+import References from './References.vue';
 
 const props = defineProps<{ review: Review; session: Session }>();
 const emit = defineEmits<{ explore: [prompt: string] }>();
 // Older answers are one Markdown document. Let the operator choose the excerpt.
-const items = computed(() => props.review.challenges ?? [{ risk: props.review.text, question: '', test: '' }]);
+const items = computed((): Challenge[] => props.review.challenges ?? [{ risk: props.review.text, question: '', test: '' }]);
 const destinations = ['risks', 'questions'] as const;
 const editing = ref(0);
 const destination = ref<Destination>('risks');
@@ -53,6 +54,7 @@ async function dismiss(index: number, button: EventTarget | null) {
         <h3><span>{{ i+1 }}</span>{{ item.risk }}</h3>
         <p>{{ item.question }}</p>
         <p class="test"><strong>Test</strong> {{ item.test }}</p>
+        <References :references="item.references" :open="i === 0" />
       </template>
       <Markdown v-else :text="review.text" />
       <div class="destinations">
