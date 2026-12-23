@@ -37,6 +37,26 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   });
 }
 
+function watchKeys() {
+  let building = false;
+  console.log('Press r to rebuild the UI, Ctrl+C to quit.');
+  process.stdin.setRawMode(true).setEncoding('utf8').on('data', keys => {
+    // Quick presses can arrive together.
+    if (keys.includes('\x03')) {
+      // Raw mode turns off the terminal's own Ctrl+C, which also stops the child processes.
+      process.stdin.setRawMode(false);
+      process.kill(0, 'SIGINT');
+    }
+    if (!keys.includes('r') || building) return;
+    building = true;
+    console.log('Rebuilding…');
+    spawn('pnpm build', { shell: true, stdio: ['ignore', 'inherit', 'inherit'] }).on('close', code => {
+      building = false;
+      console.log(code ? 'Build failed. See the errors above.' : 'Rebuilt. Refresh the browser when you are ready.');
+    });
+  });
+}
+
 createServer(async (req, res) => {
   function fail(status: number, error: string) {
     res.statusCode = status;
@@ -200,6 +220,7 @@ createServer(async (req, res) => {
 }).listen(port, host, () => {
   const url = 'http://' + address;
   console.log('Mobber ready at ' + url);
+  if (!packaged && process.stdin.isTTY) watchKeys();
   if (!packaged || process.argv.includes('--no-open')) return;
   const command = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
   spawn(command, [url], { stdio: 'ignore' }).on('error', () => console.log('Open ' + url + ' in your browser.'));

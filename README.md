@@ -83,6 +83,8 @@ On first launch, take or skip the tour. Choose **Open example board → Share li
 
 Press **Control+C** in Terminal to stop the server. To start it again, run `pnpm start` from the `mobber` folder. Run all remaining commands from that folder too.
 
+After a UI change, press **r** in that Terminal to rebuild. The open page doesn't change, so a recording continues. Refresh the browser when you're ready. Changes to the server need a restart.
+
 ### 3. Enable live transcription
 
 Check for Apple silicon (`arm64`) and Swift 6 or newer. Update the Command Line Tools if needed. Run `pnpm build:speech` to compile just the worker, then use **Setup → Check again → Download speech models** while the server runs. For full setup from Terminal, stop the server first.
