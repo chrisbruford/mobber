@@ -99,4 +99,4 @@ Turning a source off stops new reads. The Claude conversation still remembers wh
 
 - [`pnpm test`](../test/sources.test.ts) uses fake `claude`, `security` and `osascript` commands and a temporary home folder.
 - [`pnpm test:design`](../test/design.check.ts) covers the dialogs, the choice for each session, the request panel and projector privacy.
-- [`pnpm test:sources`](../test/sources.check.ts) uses the real CLI and Keychain with fictional files and a local server. It uses some of your Claude subscription and takes about a minute. Run it after a Claude Code update.
+- [`pnpm test:sources`](../test/sources.check.ts) uses the real CLI and Keychain with fictional files, symlinks that lead outside a linked folder and a local server. It uses some of your Claude subscription and takes about a minute. Run it after a Claude Code update.

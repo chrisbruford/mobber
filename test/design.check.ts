@@ -200,7 +200,7 @@ const server = await preview({
         await release.promise;
         return res.end(JSON.stringify(linked.challenge ? { session: id, text: 'One failure mode worth testing.', references: [], unverified: 1,
           challenges: [{ ...challenge.challenges[0], references: [code, ticket] }], changes: [
-            { section: 'risks', target: 0, text: 'A retry can charge twice.', sources: [], references: [code] }] } :
+            { section: 'risks', target: 0, text: 'A retry can charge twice.', sources: [1], references: [code] }] } :
           { session: id, text: 'Billing saves its offset after it charges.', references: [code], changes: [] }) + '\n');
       }
       prompts.push(JSON.parse(body));
@@ -1094,6 +1094,11 @@ try {
     assert.match(await browser('get', 'text', 'dialog[open]'), /src\/charge\.ts:12/);
     await click('Apply 1 change');
     assert.match(await browser('get', 'text', '.document'), /src\/charge\.ts:12/);
+    await click('Show on projector');
+    const design = await browser('eval', 'localStorage.getItem("mobber.room")');
+    assert.match(design, /A retry can charge twice\. \(Transcript: [^()]+ \d\d:\d\d:\d\d\. Sources: billing-service\/src\/charge\.ts:12\)/);
+    assert.doesNotMatch(design, /We charge once|payments\.create/, 'The projector names the evidence without the words or the code');
+    await click('Clear screen');
     await browser('eval', 'document.querySelector(".desk nav button:last-child")?.click()');
     await click('History 2');
     await browser('click', '.desk .list-row:first-child');

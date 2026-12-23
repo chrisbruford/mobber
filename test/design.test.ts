@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { designItems, designMarkdown, exportDesign, parseSuggestions, restoreDesign, saveItem, sections } from '../src/design.ts';
+import { commitDesign, designItems, designMarkdown, exportDesign, parseSuggestions, restoreDesign, saveItem, sections } from '../src/design.ts';
 import { applySuggestions, dismissSuggestions, exportNotes, finishReview, newSession, prepare, type Session, type Review } from '../src/session.ts';
 import { claudeArgs, streamedAnswer } from '../claude.ts';
 
@@ -31,6 +31,25 @@ test('the standalone document contains only current points and decisions, even w
   assert.equal(r.evidence, undefined);
   assert.equal(exportDesign(s), expected);
   assert.match(exportNotes(s), /Private answer/);
+});
+
+test('a shared design names who supports a point and when, but not what they said', () => {
+  const s = meeting();
+  s.names.Lee = 'Lee [Ops]';
+  assert.equal(commitDesign(s, 'Checkpoint', [
+    { section: 'questions', text: 'How long?', sources: [1, 2], references: [{ source: 'billing', location: 'a.ts', line: 3 }], selected: true, remove: false },
+    { section: 'risks', text: 'Lost updates.', sources: [2], selected: true, remove: false },
+    // An older session can hold a line that no longer exists.
+    { section: 'risks', text: 'Cost.', sources: [9], selected: true, remove: false },
+  ]), undefined);
+  const design = '### Open questions\n\n- How long? (Transcript: Sam 00:00:00, Lee \\[Ops\\] 00:00:05. Sources: billing/a.ts:3)' +
+    '\n\n### Risks\n\n- Lost updates. (Transcript: Lee \\[Ops\\] 00:00:05)\n- Cost.';
+  assert.equal(designMarkdown(s), design);
+  assert.equal(exportDesign(s), '# Account updates\n\n## Working design\n\n' + design);
+  assert.ok(exportNotes(s).includes(design));
+  // A corrected name appears the next time the design is shared.
+  s.names.Lee = 'Leigh';
+  assert.match(designMarkdown(s), /Lost updates\. \(Transcript: Leigh 00:00:05\)/);
 });
 
 test('a point cannot introduce headings or embed an image in a shared design', () => {
