@@ -115,11 +115,11 @@ A risk Claude imagines can be worth exploring without any transcript evidence. F
 
 | Destination | Contents |
 | --- | --- |
-| Live projector | [Selected board fields](README.md#how-projection-works) and capture status. Explicit slides can show an answer, a decision or the current design. |
-| Design download | [`exportDesign()`](../src/design.ts) writes the title, current working design and approved decisions. |
+| Live projector | [Selected board fields](README.md#how-projection-works) and capture status. Explicit slides can show an answer, a decision or the current design. A design slide names the speaker and time behind each item, but not the words. |
+| Design download | [`exportDesign()`](../src/design.ts) writes the title, current working design and approved decisions. Each item names the speaker and time of its transcript lines. |
 | Session export | [`exportNotes()`](../src/session.ts) adds original answers including dismissed challenges, focus text and the numbered transcript with its current wording. |
 
-Neither Markdown file includes the stored original wording field, correction queue, dictionary, revision log, pending edit list or internal Claude IDs. An old answer can still quote earlier wording. [`Markdown.vue`](../src/Markdown.vue) renders answers with HTML, links, images and automatic links disabled. Design fields use `plainText()` when formatted for Markdown.
+Speaker names come from the current session, so a renamed speaker shows the new name the next time you share or export. Neither Markdown file includes the stored original wording field, correction queue, dictionary, revision log, pending edit list or internal Claude IDs. An old answer can still quote earlier wording. [`Markdown.vue`](../src/Markdown.vue) renders answers with HTML, links, images and automatic links disabled. Design fields use `plainText()` when formatted for Markdown.
 
 A resumed conversation uses the instructions of the current request. Claude Code otherwise repeats the first request's instructions, so `claudeArgs()` passes `--system-prompt-snapshot off`.
 

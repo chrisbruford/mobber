@@ -49,6 +49,6 @@ Rules default to **This session only**. Choosing **Personal** or **New project**
 
 [applyCorrection()](../src/session.ts) preserves the first wording, line number, timestamp and speaker. The pencil editor can show **Original wording**. If a previous checkpoint included line 1, the next checkpoint or question includes the updated line 1. A pending design edit citing the old text becomes stale. Accepted design revisions, past answers and decisions stay intact.
 
-The session export uses current wording. The design download omits the transcript. Neither export includes correction history, the queue or dictionaries. The projector receives no correction state. See [projection and exports](checkpoints.md#what-leaves-the-session).
+The session export uses current wording. The design download names the speaker and time behind each item, but omits the transcript. Neither export includes correction history, the queue or dictionaries. The projector receives no correction state. See [projection and exports](checkpoints.md#what-leaves-the-session).
 
 [Correction tests](../test/corrections.test.ts) cover evidence, retries, older sessions and exports. The [browser rehearsal](../test/design.check.ts) uses scripted replies for both providers. It checks the controls and privacy boundaries. Live models can disagree or miss the error entirely. Use the [private correction benchmark](correction-benchmark.md) to add transcripts, record human decisions and compare models on the same cases.

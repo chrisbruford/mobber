@@ -187,6 +187,7 @@ dialog .node { padding-block: .5em }
 .projector .slide, .waiting { font-size: clamp(21px, min(2vw, 3.4vh), 44px); margin: 4vh auto; width: min(88vw, 65ch) }
 .slide > p:first-child { color: var(--purple); font-size: .78em }
 .slide h1, .waiting h1 { margin: .25em 0 .75em; font-size: 1.65em; letter-spacing: -.04em }
+.slide small { display: block; color: var(--muted); font-size: .62em }
 .slide .decision { white-space: pre-wrap; font-size: 1.28em }
 .waiting { text-align: center; margin-top: 26vh }
 @container (max-width: 940px) {

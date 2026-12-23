@@ -1,5 +1,5 @@
 import { referenceList, validReferences, type Reference } from './linked.ts';
-import type { Session } from './session.ts';
+import { speakerName, timestamp, type Session } from './session.ts';
 
 export const sections = {
   problem: 'Problem',
@@ -58,8 +58,9 @@ export function designMarkdown(s: Session, includeDecisions = true) {
   const items = designItems(s);
   const parts = sectionKeys.flatMap(key => {
     const lines = items.filter(i => i.section === key).map(i => {
-      const cited = referenceList(i.references);
-      return '- ' + plainText(i.text) + (cited ? ' (' + cited + ')' : '');
+      const said = i.sources.flatMap(n => s.turns[n - 1] ?? []).map(t => plainText(speakerName(s, t)) + ' ' + timestamp(t.time));
+      const cited = [said.length ? 'Transcript: ' + said.join(', ') : '', referenceList(i.references)].filter(Boolean).join(' · ');
+      return '- ' + plainText(i.text) + (cited ? '  \n  ' + cited : '');
     });
     return lines.length ? ['### ' + sections[key], lines.join('\n')] : [];
   });

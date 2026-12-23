@@ -45,7 +45,6 @@ export function reviewText(review: Review, projecting = false) {
   const visible = review.challenges.filter((_, i) => !projecting || !review.challengeState?.[i]?.dismissed);
   const intro = visible.length === review.challenges.length ? review.text : '';
   return [intro, intro && referenceList(review.references), ...visible.map(item =>
-    ['**' + plainText(item.risk) + '**', plainText(item.question), '**Test** — ' + plainText(item.test), referenceList(item.references)]
-      .filter(Boolean).join('\n\n')
+    ['**' + plainText(item.risk) + '**', plainText(item.question), ['**Test** — ' + plainText(item.test), referenceList(item.references)].filter(Boolean).join('  \n')].join('\n\n')
   )].filter(Boolean).join('\n\n');
 }

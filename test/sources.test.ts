@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import test, { after } from 'node:test';
 import { claudeArgs } from '../claude.ts';
 import { Evidence } from '../evidence.ts';
@@ -12,6 +11,7 @@ import { addChallenge, reviewText } from '../src/challenge.ts';
 import { designMarkdown, exportDesign, parseSuggestions } from '../src/design.ts';
 import { toolKind } from '../src/linked.ts';
 import { exportNotes, finishReview, newSession, prepare, type Review } from '../src/session.ts';
+import { startServer } from './server.ts';
 
 // Use a separate home folder. Fake commands record what the server asks Claude and the Keychain to do.
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'mobber-sources-')));
@@ -80,10 +80,8 @@ const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n
 const env = { HOME: home, TMPDIR: join(home, 'tmp'), PATH: bin + ':' + process.env.PATH };
 mkdirSync(env.TMPDIR);
 
-async function start(port: number) {
-  const child = spawn(process.execPath, ['server.ts'], { env: { ...env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
-  await once(createInterface({ input: child.stdout }), 'line');
-  const origin = 'http://127.0.0.1:' + port;
+async function start() {
+  const { child, origin } = await startServer(env);
   const post = async (path: string, body?: object) => {
     const res = await fetch(origin + path, { method: 'POST', headers: { origin, 'X-Mobber': '1' }, body: body && JSON.stringify(body) });
     return (await res.text()).trim().split('\n').map(line => JSON.parse(line));
@@ -98,7 +96,6 @@ async function start(port: number) {
     await once(child, 'close');
   } };
 }
-const port = 20000 + process.pid % 20000;
 const mac = process.platform === 'darwin' ? {} : { skip: 'The file window and Keychain need macOS.' };
 
 test('saved sources survive a restart, and a request limits Claude to them', mac, async () => {
@@ -112,7 +109,7 @@ test('saved sources survive a restart, and a request limits Claude to them', mac
   writeFileSync(join(home, 'work/private.md'), 'private\n');
   symlinkSync(repo, join(home, 'work/link'));
 
-  let app = await start(port);
+  let app = await start();
   try {
     assert.deepEqual((await app.post('/sources'))[0], { added: [], sources: [] });
     for (const [path, reason] of [[home, /all of it/], ['/', /all of it/], [join(repo, '.env'), /\.env/], [join(repo, '.git'), /\.git/]] as const) {
@@ -126,7 +123,7 @@ test('saved sources survive a restart, and a request limits Claude to them', mac
     assert.deepEqual((await app.pick(join(home, 'work/link'))).added, [added[0]], 'A second path to the same folder is the same source');
     assert.equal(statSync(join(home, '.mobber/sources.json')).mode & 0o777, 0o600);
     await app.stop();
-    app = await start(port + 1);
+    app = await start();
     assert.deepEqual((await app.post('/sources'))[0].sources, sources);
 
     plan({ reads: [{ dir: 0, path: 'a.ts', text: '     1\tone\n     2\ttwo' }, { dir: 1, path: 'notes.md', text: '1\tnote' }, { dir: 0, path: 'b.ts', text: 'denied', error: true }],
@@ -195,7 +192,7 @@ test('a server source keeps its token out of the browser, files and arguments, a
   // A comma or space would add another server's tool to Claude's allowed list.
   const forged = ['find,mcp__other__send', 'find mcp__other__send', ''].map(name => ({ name, annotations: { readOnly: true } }));
   plan({ tools: [...tools, ...forged], output: { answer: 'Done.', references: [], changes: [] } });
-  const app = await start(port + 2);
+  const app = await start();
   try {
     for (const url of ['http://example.com/mcp', 'https://user:pass@example.com/mcp', 'https://example.com/mcp?key=1', 'https://*/mcp', 'nope']) {
       assert.ok((await app.post('/sources/check', { url, token }))[0].error, url);
@@ -258,7 +255,7 @@ test('separate checks feed only supported findings to the final answer, and one 
   const folder = join(home, 'work/ledger');
   mkdirSync(folder);
   writeFileSync(join(folder, 'a.ts'), 'one\n');
-  const app = await start(port + 3);
+  const app = await start();
   try {
     const { added } = await app.pick(folder);
     const reference = { source: 'ledger', location: 'a.ts', line: 1 };
@@ -282,7 +279,7 @@ test('cancelling stops Claude, removes the copied file and lets the next request
   mkdirSync(join(home, 'work'), { recursive: true });
   const file = join(home, 'work/plan.md');
   writeFileSync(file, 'plan\n');
-  const app = await start(port + 4);
+  const app = await start();
   try {
     const { added } = await app.pick(file);
     plan({ hang: true });
@@ -324,8 +321,8 @@ test('quitting while Mobber prepares a request leaves no copied file', mac, asyn
   const file = join(home, 'work/early.md'), folder = join(home, 'work/slow');
   mkdirSync(join(folder, '.git'), { recursive: true });
   writeFileSync(file, 'early\n');
-  for (const [i, signal] of (['SIGTERM', 'SIGHUP'] as const).entries()) {
-    const app = await start(port + 5 + i);
+  for (const signal of ['SIGTERM', 'SIGHUP'] as const) {
+    const app = await start();
     try {
       const { added } = await app.pick(file, folder);
       command('git', `require('node:fs').writeFileSync(process.env.HOME + '/git-started', ''); setInterval(() => {}, 1000);`);
