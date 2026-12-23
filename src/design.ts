@@ -59,8 +59,8 @@ export function designMarkdown(s: Session, includeDecisions = true) {
   const parts = sectionKeys.flatMap(key => {
     const lines = items.filter(i => i.section === key).map(i => {
       const said = i.sources.flatMap(n => s.turns[n - 1] ?? []).map(t => plainText(speakerName(s, t)) + ' ' + timestamp(t.time));
-      const cited = [said.length ? 'Transcript: ' + said.join(', ') : '', referenceList(i.references)].filter(Boolean).join('. ');
-      return '- ' + plainText(i.text) + (cited ? ' (' + cited + ')' : '');
+      const cited = [said.length ? 'Transcript: ' + said.join(', ') : '', referenceList(i.references)].filter(Boolean).join(' · ');
+      return '- ' + plainText(i.text) + (cited ? '  \n  ' + cited : '');
     });
     return lines.length ? ['### ' + sections[key], lines.join('\n')] : [];
   });

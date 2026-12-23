@@ -42,14 +42,14 @@ test('a shared design names who supports a point and when, but not what they sai
     // An older session can hold a line that no longer exists.
     { section: 'risks', text: 'Cost.', sources: [9], selected: true, remove: false },
   ]), undefined);
-  const design = '### Open questions\n\n- How long? (Transcript: Sam 00:00:00, Lee \\[Ops\\] 00:00:05. Sources: billing/a.ts:3)' +
-    '\n\n### Risks\n\n- Lost updates. (Transcript: Lee \\[Ops\\] 00:00:05)\n- Cost.';
+  const design = '### Open questions\n\n- How long?  \n  Transcript: Sam 00:00:00, Lee \\[Ops\\] 00:00:05 · Sources: billing/a.ts:3' +
+    '\n\n### Risks\n\n- Lost updates.  \n  Transcript: Lee \\[Ops\\] 00:00:05\n- Cost.';
   assert.equal(designMarkdown(s), design);
   assert.equal(exportDesign(s), '# Account updates\n\n## Working design\n\n' + design);
   assert.ok(exportNotes(s).includes(design));
   // A corrected name appears the next time the design is shared.
   s.names.Lee = 'Leigh';
-  assert.match(designMarkdown(s), /Lost updates\. \(Transcript: Leigh 00:00:05\)/);
+  assert.match(designMarkdown(s), /Transcript: Leigh 00:00:05\n/);
 });
 
 test('a point cannot introduce headings or embed an image in a shared design', () => {

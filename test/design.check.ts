@@ -1001,6 +1001,11 @@ try {
     await click('Ask Claude');
     assert.doesNotMatch(await browser('get', 'text', '.task'), /Briefing|Claude can also read/);
     await click('Close request');
+    // The first evidence line on the projector, if it is on its own line and clearly smaller than the point.
+    const evidence = async () => (await browser('eval', `(() => {
+      const line = document.querySelector('.slide small'), size = e => parseFloat(getComputedStyle(e).fontSize);
+      return line && getComputedStyle(line).display === 'block' && size(line) < size(line.parentElement) * .7 ? line.innerText : 'missing';
+    })()`)).trim();
     const count = async () => (await browser('eval', 'String(parseInt(document.querySelector(".linked small").textContent))')).trim().replaceAll('"', '');
     const fits = async (selector: string) => assert.equal((await browser('eval',
       `(el => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth)(document.querySelector('${selector}'))`)).trim(), 'true', selector + ' should fit');
@@ -1096,8 +1101,12 @@ try {
     assert.match(await browser('get', 'text', '.document'), /src\/charge\.ts:12/);
     await click('Show on projector');
     const design = await browser('eval', 'localStorage.getItem("mobber.room")');
-    assert.match(design, /A retry can charge twice\. \(Transcript: [^()]+ \d\d:\d\d:\d\d\. Sources: billing-service\/src\/charge\.ts:12\)/);
     assert.doesNotMatch(design, /We charge once|payments\.create/, 'The projector names the evidence without the words or the code');
+    await browser('tab', 't2');
+    await browser('wait', '--text', 'A retry can charge twice');
+    assert.match(await evidence(), /^"Transcript: \S+ \d\d:\d\d:\d\d · Sources: billing-service\/src\/charge\.ts:12"$/);
+    await scene('17-projected-design');
+    await browser('tab', 't1');
     await click('Clear screen');
     await browser('eval', 'document.querySelector(".desk nav button:last-child")?.click()');
     await click('History 2');
@@ -1109,7 +1118,7 @@ try {
     assert.doesNotMatch(room, /payments\.create/, 'The projector names the evidence without the code');
     await browser('tab', 't2');
     await browser('wait', '--text', 'charge a customer twice');
-    assert.match(await browser('get', 'text', 'body'), /Sources: billing-service\/src\/charge\.ts:12, Linear BILL-42/);
+    assert.equal(await evidence(), '"Sources: billing-service/src/charge.ts:12, Linear BILL-42"');
     await browser('tab', 't1');
     await click('Clear screen');
 
