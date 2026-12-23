@@ -95,6 +95,15 @@ const challenge = {
     { risk: 'Older events may use a retired schema.', question: 'Can we still read last month’s events?', test: 'Replay a fixture from the previous release.' },
   ],
 };
+// The library belongs to the server. The page only sees names, never paths or tokens.
+const library = [{ id: '10000000-0000-4000-8000-000000000001', kind: 'folder', name: 'billing-service', detail: '~/repos/billing-service' }];
+const linear = { id: '10000000-0000-4000-8000-000000000002', kind: 'mcp', name: 'Linear', detail: 'mcp.linear.app · 2 tools · Token in Keychain' };
+let librarySaved: object[] = [];
+const sourceRequests: { path: string; body: any }[] = [];
+const linkedRequests: any[] = [];
+const release = Promise.withResolvers<void>();
+const code = { source: 'billing-service', location: 'src/charge.ts', line: 12, lines: [[11, 'async function charge(event) {'], [12, '  await payments.create(event.amount);'], [13, '  await saveOffset(event.id);']] };
+const ticket = { source: 'Linear', location: 'BILL-42', line: 0, item: true };
 // Serve a separate build. This process has no connection to the speech worker or Claude.
 const server = await preview({
   configFile: false, build: { outDir: '.mobber/ui' }, preview: { host: '127.0.0.1', port: 0 },
@@ -160,9 +169,40 @@ const server = await preview({
       const turn = source === 'call' ? { text: 'Remote first.', start: 0.1 } : { text: 'Local second.', start: 0.2 };
       res.end(JSON.stringify({ turns: [{ ...turn, speaker: 'voice-' + clips.length }], engine: 'Cohere 2B + Nemotron', residentBytes: 4 * 2 ** 30 }));
     });
+    middlewares.use('/sources', async (req, res) => {
+      let text = '';
+      for await (const chunk of req) text += chunk;
+      const body = text ? JSON.parse(text) : {};
+      sourceRequests.push({ path: req.url!, body });
+      if (req.url === '/servers') return res.end(JSON.stringify([
+        { name: 'GitHub', url: 'https://api.githubcopilot.com/mcp/', connector: false, signedIn: false },
+        { name: 'Linear', url: 'https://mcp.linear.app/mcp', connector: true, signedIn: true },
+        { name: 'Team Docs', url: 'https://docs.example/mcp', connector: true, signedIn: true }]));
+      if (req.url === '/check') {
+        if (body.token === 'wrong') { res.statusCode = 400; return res.end('{"error":"The server didn’t accept that token."}'); }
+        return res.end(JSON.stringify({ check: 'check-1', tools: [{ name: 'list_issues', kind: 'read' }, { name: 'get_issue', kind: 'read' },
+          { name: 'open_link', kind: 'open' }, { name: 'summarise', kind: 'unknown' }, { name: 'delete_issue', kind: 'change' }] }));
+      }
+      let added: string[] = [];
+      if (req.url === '/pick') { librarySaved = [...librarySaved, ...library]; added = [library[0]!.id]; }
+      if (req.url === '/add') { librarySaved = [...librarySaved, linear]; added = [linear.id]; }
+      if (req.url === '/remove') librarySaved = librarySaved.filter(s => (s as typeof linear).id !== body.id);
+      res.end(JSON.stringify({ added, sources: librarySaved }));
+    });
     middlewares.use('/checkpoint', async (req, res) => {
       let body = '';
       for await (const chunk of req) body += chunk;
+      const linked = JSON.parse(body);
+      if (linked.sources) {
+        linkedRequests.push(linked);
+        res.write(JSON.stringify({ notice: 'old-notes is missing, so Claude didn’t read it.' }) + '\n');
+        res.write(JSON.stringify({ opened: 'billing-service/src/charge.ts' }) + '\n');
+        await release.promise;
+        return res.end(JSON.stringify(linked.challenge ? { session: id, text: 'One failure mode worth testing.', references: [], unverified: 1,
+          challenges: [{ ...challenge.challenges[0], references: [code, ticket] }], changes: [
+            { section: 'risks', target: 0, text: 'A retry can charge twice.', sources: [], references: [code] }] } :
+          { session: id, text: 'Billing saves its offset after it charges.', references: [code], changes: [] }) + '\n');
+      }
       prompts.push(JSON.parse(body));
       if (prompts.length === 3) return res.end('{"delta":"Partial answer"}\n');
       const reply = prompts.length === 1 || prompts.length === 6 ? first : prompts.length === 5 ? exploration :
@@ -953,10 +993,134 @@ try {
     assert.equal(await browser('eval','localStorage.getItem("mobber.sessions.v1")'),saved);
     assert.equal((await browser('eval','localStorage.getItem("mobber.room")')).trim(),'null');
   }
-  console.log('Checkpoint, review, retry, session isolation, room board, projector privacy and Ask Claude passed.');
+  if (!record) {
+    // Sources live on this Mac. Each session chooses which ones Claude can read.
+    await browser('set', 'viewport', '1280', '720');
+    await click('Switch or start a session');
+    await click('New session');
+    await click('Ask Claude');
+    assert.doesNotMatch(await browser('get', 'text', '.task'), /Briefing|Claude can also read/);
+    await click('Close request');
+    const count = async () => (await browser('eval', 'String(parseInt(document.querySelector(".linked small").textContent))')).trim().replaceAll('"', '');
+    const fits = async (selector: string) => assert.equal((await browser('eval',
+      `(el => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth)(document.querySelector('${selector}'))`)).trim(), 'true', selector + ' should fit');
+    assert.equal(await count(), '0');
+    await browser('click', '.linked');
+    await scene('10-sources-empty');
+    await click('File or folder');
+    await browser('wait', '--text', '~/repos/billing-service');
+    assert.equal(await count(), '1');
+    await click('MCP server');
+    await browser('wait', '--text', 'Team Docs');
+    await browser('fill', '.linked-dialog input[type=search]', 'linear');
+    assert.equal((await browser('get', 'count', '.linked-dialog .list-row')).trim(), '1');
+    await scene('11-sources-servers');
+    await browser('click', '.linked-dialog .list-row');
+    await browser('wait', '--text', 'Make sure this token is read-only');
+    await browser('click', '.linked-dialog input[value=claude]');
+    assert.match(await browser('get', 'text', '.linked-dialog'), /This sign-in may also make changes/);
+    assert.equal((await browser('get', 'count', '.linked-dialog input[type=password]')).trim(), '0');
+    await browser('click', '.linked-dialog input[value=token]');
+    await click('Use it');
+    await browser('fill', '.linked-dialog input[type=password]', 'wrong');
+    await click('Connect');
+    await browser('wait', '--text', 'didn’t accept that token');
+    await browser('fill', '.linked-dialog input[type=password]', 'fictional-token');
+    await scene('12-sources-token');
+    await click('Connect');
+    await browser('wait', '--text', 'Choose what Claude can use');
+    assert.deepEqual(sourceRequests.at(-1), { path: '/check', body: { name: 'Linear', url: 'https://mcp.linear.app/mcp/readonly', auth: 'token', token: 'fictional-token' } });
+    assert.deepEqual(JSON.parse(await browser('eval', '[...document.querySelectorAll(".tools")].map(s => s.querySelectorAll("input").length)')), [3, 2, 1, 0],
+      'Tools that make changes must have no switch');
+    await scene('13-sources-tools');
+    await click('Add with 2 tools');
+    await browser('wait', '--text', 'Token in Keychain');
+    assert.deepEqual(sourceRequests.at(-1), { path: '/add', body: { check: 'check-1', tools: ['list_issues', 'get_issue'] } });
+    assert.equal(await count(), '2');
+    await fits('.linked-dialog');
+    await scene('14-sources');
+    assert.doesNotMatch(await browser('eval', 'JSON.stringify(localStorage)'), /fictional-token/);
+    await click('Done');
+
+    // A new session starts with the same choices. Changing them leaves the first session alone.
+    await browser('fill', '[aria-label="Session title"]', 'First choices').catch(() => {});
+    await click('Switch or start a session');
+    await click('New session');
+    assert.equal(await count(), '2');
+    await browser('click', '.linked');
+    await browser('click', '.linked-dialog .item:last-child input');
+    await click('Done');
+    assert.equal(await count(), '1');
+    await browser('reload');
+    await browser('wait', '--fn', `parseInt(document.querySelector('.linked small')?.textContent) === 1`);
+    const chosen = JSON.parse(JSON.parse(await browser('eval', 'JSON.stringify(JSON.parse(localStorage.getItem("mobber.sessions.v1")).map(s => s.linked?.length ?? 0).sort())')));
+    assert.deepEqual(chosen.slice(-2), [1, 2]);
+
+    // Sources give Claude something to read before anyone speaks.
+    await browser('set', 'viewport', '1024', '768');
+    await click('Ask Claude');
+    await click('Challenge');
+    await fits('.task-content');
+    await browser('set', 'viewport', '1280', '720');
+    await click('Briefing');
+    assert.equal((await browser('is', 'enabled', '.model-choice .send')).trim(), 'true');
+    await scene('15-briefing');
+    await click('Send to Claude');
+    await browser('wait', '--text', 'Reading billing-service/src/charge.ts');
+    assert.match(await browser('get', 'text', '.result'), /old-notes is missing/);
+    release.resolve();
+    await browser('wait', '--text', 'Claude opened 1 item');
+    assert.deepEqual(linkedRequests[0].sources, [library[0]!.id]);
+    assert.equal(linkedRequests[0].investigate, undefined);
+    assert.match(await browser('get', 'text', '.result'), /src\/charge\.ts:12/);
+    await click('Close response');
+
+    await browser('fill', '.compose textarea', 'We charge once for each event.');
+    await click('Add note');
+    await click('Share live board');
+    await browser('tab', 't1');
+    await click('Ask Claude');
+    await click('Challenge');
+    await browser('wait', '.deep input');
+    await browser('click', '.deep input');
+    await scene('16-challenge');
+    await click('Send to Claude');
+    await browser('wait', '--text', 'Review 1 design change');
+    assert.match(linkedRequests[1].investigate, /We charge once/);
+    assert.match(await browser('get', 'text', '.challenge'), /src\/charge\.ts:12.*payments\.create.*Linear BILL-42/s);
+    assert.match(await browser('get', 'text', '.result'), /Left out 1 design change/);
+    await scene('17-evidence');
+    await click('Review 1 design change');
+    assert.match(await browser('get', 'text', 'dialog[open]'), /src\/charge\.ts:12/);
+    await click('Apply 1 change');
+    assert.match(await browser('get', 'text', '.document'), /src\/charge\.ts:12/);
+    await browser('eval', 'document.querySelector(".desk nav button:last-child")?.click()');
+    await click('History 2');
+    await browser('click', '.desk .list-row:first-child');
+    await browser('scrollintoview', '.response-actions .primary');
+    await click('Show on projector');
+    const room = await browser('eval', 'localStorage.getItem("mobber.room")');
+    assert.match(room, /charge a customer twice/);
+    assert.doesNotMatch(room, /charge\.ts|BILL-42|billing-service/, 'Source names must stay off the projector');
+    await browser('tab', 't2');
+    await browser('wait', '--text', 'charge a customer twice');
+    assert.doesNotMatch(await browser('get', 'text', 'body'), /charge\.ts|BILL-42|billing-service/);
+    await browser('tab', 't1');
+    await click('Clear screen');
+
+    await browser('click', '.linked');
+    await click('Remove billing-service');
+    await scene('18-sources-remove');
+    await browser('click', '.linked-dialog .danger');
+    await browser('wait', '--fn', 'document.querySelectorAll(".linked-dialog .item").length === 1');
+    assert.equal(await count(), '0');
+    await click('Done');
+  }
+  console.log('Checkpoint, review, retry, session isolation, room board, projector privacy, linked sources and Ask Claude passed.');
 } finally {
   lateCheck.resolve();
   finishClip.resolve();
+  release.resolve();
   await server.close();
   await browser('close');
 }

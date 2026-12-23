@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
-import { AudioLines, Check, ChevronRight, CircleCheck, ClipboardList, CodeXml, FilePenLine, FileText, History, ListFilter, MessageSquare, MonitorUp, Plus, ScanSearch, Send, Square, X } from '@lucide/vue';
+import { AudioLines, BookOpen, Check, ChevronRight, CircleCheck, ClipboardList, CodeXml, FilePenLine, FileText, History, ListFilter, MessageSquare, MonitorUp, Plus, ScanSearch, Send, Square, X } from '@lucide/vue';
 import { modelName } from './models';
 import { claudeDefaultLabel, models } from './useModels';
 import { actions, finishReview, prepare, type Action, type Context, type Review, type Session, type Slide, type Turn } from './session';
@@ -12,15 +12,20 @@ import DesignReview from './DesignReview.vue';
 import Markdown from './Markdown.vue';
 import ChallengeList from './ChallengeList.vue';
 import { reviewText } from './challenge';
+import References from './References.vue';
+import { linkedTo } from './useLinked';
 
 const props = defineProps<{ session: Session; saveFailed: boolean; tour: boolean; speechReady: boolean }>();
-const emit = defineEmits<{ busy: [value: boolean]; audioBusy: [value: boolean]; capture: [value: Capture]; show: [slide: Slide]; download: []; setup: [] }>();
+const emit = defineEmits<{ busy: [value: boolean]; audioBusy: [value: boolean]; capture: [value: Capture]; show: [slide: Slide]; download: []; setup: []; sources: [] }>();
 const tools = [
   { label: 'Summarise', icon: ListFilter, info: 'Key ideas and open questions' },
   { label: 'Challenge', icon: ScanSearch, info: 'Risks and hidden assumptions' },
   { label: 'Prototype', icon: CodeXml, info: 'A small, testable code example' },
   { label: 'Draft ADR', icon: FilePenLine, info: 'An architecture decision record' },
 ] as const;
+const briefing = { label: 'Briefing', icon: BookOpen, info: 'What the sources say, before you start' } as const;
+const linked = computed(() => props.tour ? [] : linkedTo(props.session));
+const deep = ref(false);
 const mode = ref<'transcript' | 'new' | 'history' | 'decisions' | 'review' | 'design'>('transcript');
 const design = ref<InstanceType<typeof Design>>();
 const question = ref<HTMLTextAreaElement>();
@@ -58,6 +63,13 @@ const dialog = ref<HTMLDialogElement>();
 const designTab = ref<HTMLButtonElement>();
 const preview = ref<HTMLDialogElement>();
 const request = computed(() => prepare(props.session, action.value, focus.value, context.value));
+// Sources give Claude something to work from before anyone speaks.
+const empty = computed(() => {
+  const { turns, topic, decisions } = props.session;
+  return !linked.value.length && !turns.length && !topic && !decisions.length && !request.value.items.length;
+});
+const blocked = computed(() => missingModel.value || (action.value === 'Briefing' && !linked.value.length) ||
+  (!focus.value.trim() && (action.value === 'Ask Claude' || empty.value)));
 let controller: AbortController;
 
 function compose(task: 'Checkpoint' | 'Ask Claude', followUp?: string) {
@@ -144,7 +156,11 @@ async function run() {
   const s = props.session;
   const snapshot = request.value;
   const { prompt, session } = snapshot;
-  if (props.tour || running.value || missingModel.value || (action.value === 'Ask Claude' && !focus.value.trim())) return;
+  if (props.tour || running.value || blocked.value) return;
+  const challenge = action.value === 'Challenge';
+  const sources = linked.value.map(source => source.id);
+  // Separate checks start without this conversation, so give them the whole discussion.
+  const investigate = challenge && deep.value && sources.length ? prepare(s, 'Challenge', focus.value, 'all').prompt : undefined;
   running.value = true;
   emit('busy', true);
   error.value = '';
@@ -154,7 +170,7 @@ async function run() {
   try {
     const response = await fetch('/checkpoint', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Mobber': '1' },
-      body: JSON.stringify({ prompt, session, challenge: action.value === 'Challenge', model:selectedModel.value }), signal: controller.signal,
+      body: JSON.stringify({ prompt, session, challenge, model:selectedModel.value, ...(sources.length ? { sources, investigate } : {}) }), signal: controller.signal,
     });
     if (!response.ok) throw Error((await response.json()).error);
     let tail = '';
@@ -165,15 +181,20 @@ async function run() {
         const event = JSON.parse(line);
         if (event.error) throw Error(event.error);
         if (event.delta) review.value.text += event.delta;
+        if (event.notice) (review.value.notices ??= []).push(event.notice);
+        if (event.opened && !review.value.opened?.includes(event.opened)) (review.value.opened ??= []).push(event.opened);
         if (event.text && event.session) {
           review.value.text = event.text;
           if (review.value.action === 'Challenge' && event.challenges) review.value.challenges = event.challenges;
+          if (event.references?.length) review.value.references = event.references;
+          if (event.unverified) review.value.unverified = event.unverified;
           s.claude = event.session;
           finishReview(s, review.value, snapshot, event.changes);
           focus.value = '';
           parentReview.value = closed.value = undefined;
           fromHistory.value = false;
           context.value = 'continue';
+          deep.value = false;
           return;
         }
       }
@@ -229,14 +250,18 @@ function showDesign() {
         </div>
         <p v-if="action === 'Checkpoint'">Claude will review what changed, flag contradictions and suggest updates to the design. You choose what to keep.</p>
         <p v-else-if="parentReview">Follow up on this challenge. Edit the question before sending it to Claude.</p>
-        <div v-else class="actions">
-          <button v-for="tool in tools" :key="tool.label" type="button" :aria-pressed="action === tool.label"
+        <div v-else class="actions" :class="{ five: linked.length }">
+          <button v-for="tool in linked.length ? [briefing, ...tools] : tools" :key="tool.label" type="button" :aria-pressed="action === tool.label"
             :title="tool.info" @click="action = action === tool.label ? 'Ask Claude' : tool.label">
             <component :is="tool.icon" />{{ tool.label }}
           </button>
         </div>
+        <label v-if="linked.length && action === 'Challenge' && !parentReview" class="deep">
+          <input v-model="deep" type="checkbox">
+          <span>Investigate in depth <small>Slower, uses more tokens</small></span>
+        </label>
         <label :class="{ 'follow-up': parentReview }">{{ action === 'Ask Claude' ? 'Question' : 'Focus' }} <small v-if="action !== 'Ask Claude'">Optional</small>
-          <textarea ref="question" v-model="focus" :rows="parentReview ? 6 : 3" :placeholder="action === 'Checkpoint' ? 'Anything to pay particular attention to?' : 'How would replay work after a three-day outage?'" />
+          <textarea ref="question" v-model="focus" :rows="parentReview ? 6 : linked.length ? 2 : 3" :placeholder="action === 'Checkpoint' ? 'Anything to pay particular attention to?' : 'How would replay work after a three-day outage?'" />
         </label>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
@@ -244,9 +269,11 @@ function showDesign() {
         <strong>{{ contextLabel }}</strong>
         <p>Design, topic, decisions and {{ request.count }}
           {{ session.claude && context !== 'all' ? 'new or edited' : '' }} {{ request.count === 1 ? 'line' : 'lines' }}.</p>
+        <p v-if="linked.length" class="readable">Claude can also read {{ linked.map(source => source.name).join(', ') }}.</p>
         <div class="row">
           <button type="button" class="text" @click="preview?.showModal()">Preview text ({{ request.count }})</button>
           <button v-if="session.claude" type="button" class="text" @click="advanced?.showModal()">Advanced context</button>
+          <button v-if="linked.length" type="button" class="text" @click="emit('sources')">Sources ({{ linked.length }})</button>
         </div>
       </div>
       <div class="row model-choice">
@@ -257,7 +284,7 @@ function showDesign() {
           </option>
           <option v-for="id in models.claude" :key="id" :value="id" :title="id">{{ modelName(id) }}</option>
         </select>
-        <button class="primary send" :disabled="missingModel || !focus.trim() && (action === 'Ask Claude' || (!session.turns.length && !session.topic && !session.decisions.length && !request.items.length))"><Send />Send to Claude</button>
+        <button class="primary send" :disabled="blocked"><Send />Send to Claude</button>
       </div>
     </form>
     <Design ref="design" v-else-if="mode === 'design'" :session @review="proposed = $event"
@@ -272,13 +299,20 @@ function showDesign() {
       </div>
       <div class="result">
         <p v-if="review.focus">{{ review.focus }}</p>
-        <p v-if="running" role="status">Claude is responding…</p>
+        <p v-if="running" role="status">{{ review.opened?.length && !review.text ? 'Reading ' + review.opened.at(-1) + '…' : 'Claude is responding…' }}</p>
+        <p v-for="notice in review.notices" :key="notice" class="notice">{{ notice }}</p>
         <Markdown v-if="running || review.action !== 'Challenge' || review.challenges" :text="review.text" />
+        <References v-if="!running" :references="review.references" />
         <ChallengeList v-if="!running && review.action === 'Challenge'" :session :review @explore="compose('Ask Claude', $event)" />
+        <p v-if="review.unverified" class="notice">Left out {{ review.unverified }} design {{ review.unverified === 1 ? 'change' : 'changes' }}, because Claude cited something it didn’t open.</p>
         <p v-if="review.designResult === 'invalid'" role="alert">Couldn't verify the proposed changes. Your design is unchanged.</p>
         <small v-else-if="review.designResult === 'unchanged'">{{ review.action === 'Challenge' ? 'No other edits suggested.' : 'Claude suggested no design changes.' }}</small>
         <small v-else-if="review.designResult === 'discarded'">Design changes discarded.</small>
         <small v-else-if="review.designResult">Applied in design version {{ review.designResult }}.</small>
+        <details v-if="review.opened?.length" class="opened">
+          <summary>Claude opened {{ review.opened.length }} {{ review.opened.length === 1 ? 'item' : 'items' }}</summary>
+          <small v-for="item in review.opened" :key="item">{{ item }}</small>
+        </details>
         <div class="row response-actions" v-if="!running">
           <button class="plain" @click="dialog?.showModal()"><Plus />Record decision</button>
           <button class="primary" :disabled="!slide" @click="project(review.action, slide)"><MonitorUp />Show on projector</button>
@@ -350,6 +384,22 @@ function showDesign() {
     <p>Claude Code saves the conversation on this Mac. Each checkpoint sends text to Anthropic using your signed-in account.</p>
     <p><strong>{{ contextLabel }}.</strong> Includes {{ session.design?.length ? 'design v' + session.design.length + ', ' : '' }}approved decisions and
       {{ request.count }} transcript {{ request.count === 1 ? 'line' : 'lines' }}. Pending suggestions stay out of the document.</p>
+    <p v-if="linked.length">Claude can also read {{ linked.map(source => source.name).join(', ') }}. What it reads goes to Anthropic too.</p>
     <pre>{{ request.prompt }}</pre>
   </dialog>
 </template>
+
+<style scoped>
+.five { grid-template-columns: repeat(3, 1fr) }
+.desk .five button { padding: 6px 4px; min-height: 34px }
+.five svg { display: none }
+.readable { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+/* The Sources button still shows the count on a short screen. */
+@media (max-height: 800px) { .readable { display: none } }
+.deep { display: flex; align-items: center; gap: 9px; cursor: pointer }
+.deep input { width: 16px; height: 16px; margin: 0; accent-color: var(--purple); flex: none }
+.notice { margin-top: 8px; padding: 9px 12px; border-radius: 8px; background: #fff6dc; color: #5c4300; font-size: 14px }
+.opened { margin-top: 12px; font-size: 13px }
+.opened summary { color: var(--muted); cursor: pointer }
+.opened small { display: block; margin-top: 3px; overflow-wrap: anywhere }
+</style>

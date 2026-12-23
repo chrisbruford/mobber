@@ -7,6 +7,7 @@ import { discoverLocal, infer, requestBody, stopInference } from './inference.ts
 import { cachedModels, correctionModel } from './discovery.ts';
 import { isClaudeModel } from './src/models.ts';
 import { checkpoint, discoverClaude } from './claude.ts';
+import { addServer, checkServer, claudeServers, listSources, pickPaths, prepareSources, removeSource } from './sources.ts';
 import { introducedSpeakers, transcribe } from './speech.ts';
 
 const host = '127.0.0.1';
@@ -25,11 +26,13 @@ const types: Record<string,string> = { js:'text/javascript', css:'text/css', htm
 const localModels = cachedModels(discoverLocal);
 const claudeModels = cachedModels(discoverClaude);
 let reviewing = false;
+let stopReview = () => {};
 let capturing = false;
 
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   process.once(signal, () => {
     stopInference();
+    stopReview();
     process.kill(process.pid, signal);
   });
 }
@@ -144,14 +147,29 @@ createServer(async (req, res) => {
       if (!res.destroyed) res.end(JSON.stringify(result));
       return;
     }
+    if (path.startsWith('/sources')) {
+      const controller = new AbortController();
+      res.on('close', () => controller.abort());
+      const input = body.length ? JSON.parse(body.toString()) ?? {} : {};
+      if (path === '/sources/servers') return res.end(JSON.stringify(await claudeServers(controller.signal)));
+      if (path === '/sources/check') return res.end(JSON.stringify(await checkServer(input, controller.signal)));
+      let added: string[] = [];
+      if (path === '/sources/pick') added = await pickPaths(controller.signal);
+      else if (path === '/sources/add') added = [await addServer(input)];
+      else if (path === '/sources/remove') await removeSource(input.id);
+      else if (path !== '/sources') return fail(404, 'Not found');
+      return res.end(JSON.stringify({ added, sources: listSources() }));
+    }
     if (path !== '/checkpoint') return fail(404, 'Not found');
-    const { prompt, session, challenge, model } = JSON.parse(body.toString()) ?? {};
+    const { prompt, session, challenge, model, sources = [], investigate } = JSON.parse(body.toString()) ?? {};
     if (model !== undefined && (!isClaudeModel(model) || !(await claudeModels()).ids.includes(model))) {
       return fail(400, 'Claude model unavailable. Choose another model.');
     }
     if (res.destroyed) return;
     if (reviewing) return fail(409, 'A checkpoint is already running.');
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 200000 ||
+        !Array.isArray(sources) || sources.length > 100 || !sources.every(id => typeof id === 'string' && uuid.test(id)) ||
+        (investigate !== undefined && (typeof investigate !== 'string' || investigate.length > 200000)) ||
         (session !== undefined && (typeof session !== 'string' || !uuid.test(session)))) {
       return fail(400, 'Invalid checkpoint or too much text for one checkpoint.');
     }
@@ -159,10 +177,20 @@ createServer(async (req, res) => {
     const controller = new AbortController();
     res.on('close', () => controller.abort());
     res.setHeader('Content-Type', 'application/x-ndjson');
+    const emit = (event: object) => { res.write(JSON.stringify(event) + '\n'); };
+    // Quitting must not leave Claude running or a copied file behind.
+    stopReview = () => controller.abort();
+    let launch;
     try {
-      for await (const event of checkpoint(prompt, session, controller.signal, challenge === true, model)) res.write(JSON.stringify(event) + '\n');
-      res.end();
-    } finally { reviewing = false; }
+      launch = sources.length ? await prepareSources(sources, controller.signal) : undefined;
+      if (sources.length && !launch) throw Error('Those sources are missing. Check Sources, then retry.');
+      for (const name of launch?.missing ?? []) emit({ notice: name + ' is missing, so Claude didn’t read it.' });
+      emit(await checkpoint({ prompt, resume: session, challenge: challenge === true, model, investigate }, controller.signal, emit, launch));
+    } finally {
+      launch?.clean();
+      reviewing = false;
+    }
+    res.end();
   } catch (error) {
     if (!res.destroyed) fail(500, error instanceof Error && !(error instanceof SyntaxError) ? error.message : 'Invalid response or request.');
   }

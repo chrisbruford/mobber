@@ -1,7 +1,8 @@
 import { commitDesign, maxItemLength, plainText } from './design.ts';
+import { referenceList, type Reference } from './linked.ts';
 import type { Review, Session } from './session.ts';
 
-export interface Challenge { risk: string; test: string; question: string }
+export interface Challenge { risk: string; test: string; question: string; references?: Reference[] }
 export type Destination = 'risks' | 'questions';
 export interface ChallengeState { dismissed?: boolean; risks?: number; questions?: number }
 
@@ -24,8 +25,9 @@ export function stateFor(review: Review, index: number) {
 }
 
 export function addChallenge(s: Session, review: Review, index: number, section: Destination, text: string) {
-  // These are reviewed ideas from Claude. They have no transcript citations of their own.
-  const error = commitDesign(s, 'Challenge', [{ section, text, sources: [], selected: true, remove: false }]);
+  // These are reviewed ideas from Claude. They have no transcript citations of their own, but can cite a linked source.
+  const error = commitDesign(s, 'Challenge', [{ section, text, sources: [],
+    references: review.challenges?.[index]?.references, selected: true, remove: false }]);
   if (!error) stateFor(review, index)[section] = s.design!.length;
   return error;
 }
@@ -37,10 +39,15 @@ export function challengePrompt(item: Challenge) {
 
 // Export the complete original. A new projector snapshot only includes visible challenges.
 export function reviewText(review: Review, projecting = false) {
-  if (!review.challenges) return projecting && review.challengeState?.[0]?.dismissed ? '' : review.text;
+  // Source names and paths stay off the projector.
+  const cited = (references?: Reference[]) => projecting ? '' : referenceList(references);
+  if (!review.challenges) {
+    return projecting && review.challengeState?.[0]?.dismissed ? '' : [review.text, cited(review.references)].filter(Boolean).join('\n\n');
+  }
   const visible = review.challenges.filter((_, i) => !projecting || !review.challengeState?.[i]?.dismissed);
   const intro = visible.length === review.challenges.length ? review.text : '';
-  return [intro, ...visible.map(item =>
-    '**' + plainText(item.risk) + '**\n\n' + plainText(item.question) + '\n\n' + '**Test** — ' + plainText(item.test)
+  return [intro, intro && cited(review.references), ...visible.map(item =>
+    ['**' + plainText(item.risk) + '**', plainText(item.question), '**Test** — ' + plainText(item.test), cited(item.references)]
+      .filter(Boolean).join('\n\n')
   )].filter(Boolean).join('\n\n');
 }

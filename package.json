@@ -17,6 +17,7 @@
     "benchmark:corrections": "node test/correction-benchmark.ts",
     "test:cli": "node test/cli.check.ts",
     "test:design": "vite build --outDir .mobber/ui && node test/design.check.ts",
+    "test:sources": "node test/sources.check.ts",
     "test:call": "node test/call.check.ts",
     "test:speech": "node test/speech.check.ts"
   },

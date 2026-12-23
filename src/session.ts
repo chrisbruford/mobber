@@ -1,9 +1,11 @@
 import type { ClaudeModel } from './models.ts';
 import { canOffer, excerptParts, rejected, validPair, type Candidate, type Corrections, type Rule } from './corrections.ts';
 import { commitDesign, designItems, designMarkdown, parseSuggestions, plainText, type Revision, type Suggestion } from './design.ts';
+import type { Reference } from './linked.ts';
 import { reviewText, type Challenge, type ChallengeState } from './challenge.ts';
 
 export const actions = {
+  Briefing: 'Prepare the room before it starts. Read the linked sources, then summarise the current design, the constraints, past decisions and the gaps, in at most 200 words. End with the first question to discuss. Propose supported design updates separately. A past decision in a source is not an approved decision in this session.',
   Checkpoint: 'Bring the room up to date in at most three short bullets and 60 words total. Cover what changed since the last checkpoint, any contradiction and the single most useful question to discuss next. Skip speaker-by-speaker recaps. Propose supported design updates separately. Do not infer agreement.',
   'Ask Claude': 'Answer the operator’s question using the current design and discussion. Treat explored alternatives as proposals.',
   Summarise: 'Summarise the discussion, constraints, competing proposals and open questions.',
@@ -24,6 +26,10 @@ export interface Review {
   suggestions?: Suggestion[];
   designResult?: 'invalid' | 'unchanged' | 'discarded' | number;
   evidence?: Record<number, string>;
+  references?: Reference[];
+  opened?: string[];
+  notices?: string[];
+  unverified?: number;
 }
 export interface Session {
   id: string;
@@ -40,10 +46,13 @@ export interface Session {
   checkpointModel?: ClaudeModel;
   omittedLines?: number[];
   corrections?: Corrections;
+  // IDs of the saved sources that Claude can read in this session.
+  linked?: string[];
 }
 
-export function newSession(title = 'Untitled session'): Session {
-  return { id: crypto.randomUUID(), title, seconds: 0, names: {}, turns: [], reviews: [], decisions: [] };
+export function newSession(title = 'Untitled session', linked?: string[]): Session {
+  return { id: crypto.randomUUID(), title, seconds: 0, names: {}, turns: [], reviews: [], decisions: [],
+    ...(linked?.length ? { linked: [...linked] } : {}) };
 }
 
 export function editTurn(turn: Turn, text: string) {
@@ -198,7 +207,7 @@ export function prepare(s: Session, action: Action, focus: string, context: Cont
 }
 
 export function exportNotes(s: Session) {
-  const design = designMarkdown(s, false);
+  const design = designMarkdown(s, false, true);
   return ['# ' + plainText(s.title), ...(design ? ['## Working design', design] : []),
     '## Approved decisions', ...s.decisions.map(d => '- ' + plainText(d)),
     '## Checkpoints', ...s.reviews.map(r => '### ' + r.action + '\n\n' + r.focus + '\n\n' + reviewText(r)),

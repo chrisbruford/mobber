@@ -1,3 +1,4 @@
+import { referenceList, validReferences, type Reference } from './linked.ts';
 import type { Session } from './session.ts';
 
 export const sections = {
@@ -18,6 +19,7 @@ export interface Item {
   section: Section;
   text: string;
   sources: number[];
+  references?: Reference[];
 }
 interface Change { before?: Item; after?: Item }
 export interface Revision { time: number; label: string; changes: Change[] }
@@ -26,6 +28,7 @@ export interface Suggestion {
   before?: Item;
   text: string;
   sources: number[];
+  references?: Reference[];
   selected: boolean;
   remove: boolean;
 }
@@ -43,7 +46,7 @@ export function designItems(s: Session, version = s.design?.length) {
 }
 
 export function exportDesign(s: Session) {
-  return ['# ' + plainText(s.title), '## Working design', designMarkdown(s)].join('\n\n');
+  return ['# ' + plainText(s.title), '## Working design', designMarkdown(s, true, true)].join('\n\n');
 }
 
 // Keep a reviewed point one plain-text bullet on the projector and in Markdown files.
@@ -51,10 +54,14 @@ export function plainText(text: string) {
   return text.replace(/[\r\n]+/g, ' ').replace(/[\\`*_~<>\[\]#]/g, '\\$&');
 }
 
-export function designMarkdown(s: Session, includeDecisions = true) {
+// The projector uses the same Markdown, so only an export asks for its sources.
+export function designMarkdown(s: Session, includeDecisions = true, includeSources = false) {
   const items = designItems(s);
   const parts = sectionKeys.flatMap(key => {
-    const lines = items.filter(i => i.section === key).map(i => '- ' + plainText(i.text));
+    const lines = items.filter(i => i.section === key).map(i => {
+      const cited = includeSources && referenceList(i.references);
+      return '- ' + plainText(i.text) + (cited ? ' (' + cited + ')' : '');
+    });
     return lines.length ? ['### ' + sections[key], lines.join('\n')] : [];
   });
   if (includeDecisions && s.decisions.length) {
@@ -71,7 +78,8 @@ export function parseSuggestions(input: unknown, items: Item[], lines: number): 
   for (const row of input) {
     if (!row || !sectionKeys.includes(row.section) || !Number.isInteger(row.target) ||
         typeof row.text !== 'string' || row.text.length > maxItemLength ||
-        !Array.isArray(row.sources) || !row.sources.length || row.sources.length > 8 ||
+        !Array.isArray(row.sources) || row.sources.length > 8 || !validReferences(row.references ?? []) ||
+        !(row.sources.length || row.references?.length) ||
         !row.sources.every((n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= lines)) return;
     const text = row.text.trim();
     const before = items[row.target - 1];
@@ -82,14 +90,15 @@ export function parseSuggestions(input: unknown, items: Item[], lines: number): 
       used.add(row.target);
     }
     if (before?.text === text) continue;
-    batch.push({ section: row.section, before, text, sources: [...new Set<number>(row.sources)], selected: true, remove: !text });
+    batch.push({ section: row.section, before, text, sources: [...new Set<number>(row.sources)],
+      ...(row.references?.length ? { references: row.references } : {}), selected: true, remove: !text });
   }
   return batch;
 }
 
 function same(a?: Item, b?: Item) {
   return a?.id === b?.id && a?.text === b?.text && a?.section === b?.section &&
-    a?.sources.join() === b?.sources.join();
+    a?.sources.join() === b?.sources.join() && JSON.stringify(a?.references) === JSON.stringify(b?.references);
 }
 
 export function stale(s: Suggestion, current: Item[]) {
@@ -100,12 +109,12 @@ export function commitDesign(s: Session, label: string, batch: Suggestion[]) {
   const current = designItems(s);
   const changes: Change[] = [];
   for (const suggestion of batch) {
-    const { before, section, sources } = suggestion;
+    const { before, section, sources, references } = suggestion;
     const text = suggestion.text.trim();
     if (stale(suggestion, current)) return 'An item changed since this checkpoint. Deselect that change to continue.';
     if ((!text && (!before || !suggestion.remove)) || text.length > maxItemLength) return 'Enter text for each selected item.';
     if (text === before?.text && section === before?.section) continue;
-    const after = text ? { id: before?.id ?? crypto.randomUUID(), section, text, sources } : undefined;
+    const after = text ? { id: before?.id ?? crypto.randomUUID(), section, text, sources, ...(references?.length ? { references } : {}) } : undefined;
     changes.push({ before, after });
   }
   if (!changes.length) return 'Choose at least one change to apply.';
@@ -120,7 +129,8 @@ export function commitDesign(s: Session, label: string, batch: Suggestion[]) {
 }
 
 export function saveItem(s: Session, section: Section, text: string, before?: Item) {
-  return commitDesign(s, 'Manual edit', [{ section, before, text, sources: before?.sources ?? [], selected: true, remove: !text }]);
+  return commitDesign(s, 'Manual edit', [{ section, before, text, sources: before?.sources ?? [],
+    references: before?.references, selected: true, remove: !text }]);
 }
 
 export function restoreDesign(s: Session, version: number) {
