@@ -77,7 +77,7 @@ Choose **Details** to read every step and its source links in order. This is the
 
 ## C4 level 3 · Operator app
 
-[`pnpm start`](../package.json) type-checks and builds with Vite, then runs [`server.ts`](../server.ts). The server reads files from `dist/` on each request. [CLI packaging](../package-cli.ts) bundles the same server, UI and compiled Mac helpers. [Setup](../setup.ts) resolves the helper paths and persistent model cache independently of the operator's working directory. It binds to `127.0.0.1` on `PORT`, default `4317`. [`main.ts`](../src/main.ts) selects the root Vue component once, based on the URL fragment.
+[`pnpm start`](../package.json) type-checks and builds with Vite, then runs [`server.ts`](../server.ts). The server reads files from `dist/` on each request, so pressing **r** in its terminal runs `pnpm build` and the next page load gets the new UI. [CLI packaging](../package-cli.ts) bundles the same server, UI and compiled Mac helpers. [Setup](../setup.ts) resolves the helper paths and persistent model cache independently of the operator's working directory. It binds to `127.0.0.1` on `PORT`, default `4317`. [`main.ts`](../src/main.ts) selects the root Vue component once, based on the URL fragment.
 
 The operator components share one reactive `Session`. The arrows below trace changes to that state. Only committed revisions and approved decisions feed the corresponding sections of the board.
 
