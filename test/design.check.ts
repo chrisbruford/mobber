@@ -1101,10 +1101,10 @@ try {
     await click('Show on projector');
     const room = await browser('eval', 'localStorage.getItem("mobber.room")');
     assert.match(room, /charge a customer twice/);
-    assert.doesNotMatch(room, /charge\.ts|BILL-42|billing-service/, 'Source names must stay off the projector');
+    assert.doesNotMatch(room, /payments\.create/, 'The projector names the evidence without the code');
     await browser('tab', 't2');
     await browser('wait', '--text', 'charge a customer twice');
-    assert.doesNotMatch(await browser('get', 'text', 'body'), /charge\.ts|BILL-42|billing-service/);
+    assert.match(await browser('get', 'text', 'body'), /Sources: billing-service\/src\/charge\.ts:12, Linear BILL-42/);
     await browser('tab', 't1');
     await click('Clear screen');
 

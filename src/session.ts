@@ -207,7 +207,7 @@ export function prepare(s: Session, action: Action, focus: string, context: Cont
 }
 
 export function exportNotes(s: Session) {
-  const design = designMarkdown(s, false, true);
+  const design = designMarkdown(s, false);
   return ['# ' + plainText(s.title), ...(design ? ['## Working design', design] : []),
     '## Approved decisions', ...s.decisions.map(d => '- ' + plainText(d)),
     '## Checkpoints', ...s.reviews.map(r => '### ' + r.action + '\n\n' + r.focus + '\n\n' + reviewText(r)),

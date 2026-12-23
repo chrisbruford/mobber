@@ -39,15 +39,13 @@ export function challengePrompt(item: Challenge) {
 
 // Export the complete original. A new projector snapshot only includes visible challenges.
 export function reviewText(review: Review, projecting = false) {
-  // Source names and paths stay off the projector.
-  const cited = (references?: Reference[]) => projecting ? '' : referenceList(references);
   if (!review.challenges) {
-    return projecting && review.challengeState?.[0]?.dismissed ? '' : [review.text, cited(review.references)].filter(Boolean).join('\n\n');
+    return projecting && review.challengeState?.[0]?.dismissed ? '' : [review.text, referenceList(review.references)].filter(Boolean).join('\n\n');
   }
   const visible = review.challenges.filter((_, i) => !projecting || !review.challengeState?.[i]?.dismissed);
   const intro = visible.length === review.challenges.length ? review.text : '';
-  return [intro, intro && cited(review.references), ...visible.map(item =>
-    ['**' + plainText(item.risk) + '**', plainText(item.question), '**Test** — ' + plainText(item.test), cited(item.references)]
+  return [intro, intro && referenceList(review.references), ...visible.map(item =>
+    ['**' + plainText(item.risk) + '**', plainText(item.question), '**Test** — ' + plainText(item.test), referenceList(item.references)]
       .filter(Boolean).join('\n\n')
   )].filter(Boolean).join('\n\n');
 }

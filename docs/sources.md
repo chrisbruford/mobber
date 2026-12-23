@@ -81,7 +81,7 @@ Claude puts citations in `references`, on the answer and on each change and chal
 
 Mobber removes other references. A proposed change with no transcript line and no remaining reference is left out, and the review says how many. This shows that Claude saw the text. A person still decides whether it supports the point.
 
-References appear in the operator window and in both Markdown exports. They never go to the projector. Claude is told to keep source names and paths out of its answer, but it can still make a mistake, so read an answer before you show it.
+References appear in the operator window and in both Markdown exports. **Show on projector** names them too, for example `billing-service/src/charge.ts:12`, but leaves out the lines that Claude read. The live board shows only the item text, to save space. Nothing reaches the projector until the operator shows it or applies it to a shared design.
 
 ## Briefing and Investigate in depth
 

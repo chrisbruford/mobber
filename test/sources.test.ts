@@ -401,7 +401,7 @@ test('tool labels only allow what a server marks as read-only', () => {
   assert.equal(toolKind(undefined), 'unknown');
 });
 
-test('exports keep the evidence for a finding, and the projector never shows it', () => {
+test('exports and the projector name the evidence for a finding, without the lines Claude read', () => {
   const s = newSession();
   const reference = { source: 'billing', location: 'src/charge.ts', line: 12, lines: [[12, 'charge()']] as [number, string][] };
   const change = { section: 'risks', target: 0, text: 'A retry charges twice.', sources: [], references: [reference] };
@@ -410,8 +410,13 @@ test('exports keep the evidence for a finding, and the projector never shows it'
   finishReview(s, review, prepare(s, 'Challenge', ''), [change]);
   assert.deepEqual(review.suggestions?.map(c => c.references), [[reference]], 'A linked source can support a change with no transcript line');
   addChallenge(s, review, 0, 'questions', 'Why does it charge twice?');
-  for (const text of [exportNotes(s), exportDesign(s), reviewText(review)]) assert.match(text, /Sources: .*charge\.ts:12/);
-  for (const text of [designMarkdown(s), designMarkdown(s, false), reviewText(review, true)]) assert.doesNotMatch(text, /charge\.ts|billing/);
+  for (const text of [exportNotes(s), exportDesign(s), reviewText(review), designMarkdown(s), reviewText(review, true)]) {
+    assert.match(text, /Sources: .*charge\.ts:12/);
+    assert.doesNotMatch(text, /charge\(\)/);
+  }
+  const plain: Review = { action: 'Briefing', time: 0, text: 'Ready.', focus: '', references: [reference] };
+  assert.match(reviewText(plain, true), /Ready\..*Sources: .*charge\.ts:12/s);
+  assert.equal(reviewText({ ...plain, challengeState: { 0: { dismissed: true } } }, true), '');
   assert.equal(parseSuggestions([change], [], 0)?.length, 1);
   for (const references of [undefined, [], [{ ...reference, line: -1 }], [{ source: 'billing' }], 'billing']) {
     assert.equal(parseSuggestions([{ ...change, references }], [], 0), undefined);

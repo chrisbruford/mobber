@@ -46,7 +46,7 @@ export function designItems(s: Session, version = s.design?.length) {
 }
 
 export function exportDesign(s: Session) {
-  return ['# ' + plainText(s.title), '## Working design', designMarkdown(s, true, true)].join('\n\n');
+  return ['# ' + plainText(s.title), '## Working design', designMarkdown(s)].join('\n\n');
 }
 
 // Keep a reviewed point one plain-text bullet on the projector and in Markdown files.
@@ -54,12 +54,11 @@ export function plainText(text: string) {
   return text.replace(/[\r\n]+/g, ' ').replace(/[\\`*_~<>\[\]#]/g, '\\$&');
 }
 
-// The projector uses the same Markdown, so only an export asks for its sources.
-export function designMarkdown(s: Session, includeDecisions = true, includeSources = false) {
+export function designMarkdown(s: Session, includeDecisions = true) {
   const items = designItems(s);
   const parts = sectionKeys.flatMap(key => {
     const lines = items.filter(i => i.section === key).map(i => {
-      const cited = includeSources && referenceList(i.references);
+      const cited = referenceList(i.references);
       return '- ' + plainText(i.text) + (cited ? ' (' + cited + ')' : '');
     });
     return lines.length ? ['### ' + sections[key], lines.join('\n')] : [];

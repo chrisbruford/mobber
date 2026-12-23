@@ -123,7 +123,7 @@ Neither Markdown file includes the stored original wording field, correction que
 
 A resumed conversation uses the instructions of the current request. Claude Code otherwise repeats the first request's instructions, so `claudeArgs()` passes `--system-prompt-snapshot off`.
 
-[Linked sources](sources.md#evidence) appear in both exports and never on the projector.
+[Linked sources](sources.md#evidence) appear in both exports and on projected answers and documents. The live board leaves them out.
 
 ## Check a change
 
