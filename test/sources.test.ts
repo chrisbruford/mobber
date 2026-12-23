@@ -9,7 +9,7 @@ import { claudeArgs } from '../claude.ts';
 import { Evidence } from '../evidence.ts';
 import { addChallenge, reviewText } from '../src/challenge.ts';
 import { designMarkdown, exportDesign, parseSuggestions } from '../src/design.ts';
-import { toolKind } from '../src/linked.ts';
+import { referenceLabel, referenceParts, toolKind, type Reference } from '../src/linked.ts';
 import { exportNotes, finishReview, newSession, prepare, type Review } from '../src/session.ts';
 import { startServer } from './server.ts';
 
@@ -369,6 +369,45 @@ test('a citation needs a successful read of that line in this request', () => {
   assert.deepEqual(evidence.check('repo'), []);
 });
 
+test('a title or quote is kept only when the tool returned it for that item', () => {
+  const evidence = new Evidence(() => undefined, [{ prefix: 'mcp__s__', source: 'Tickets' }, { prefix: 'mcp__n__', source: 'Notes' }]);
+  const call = (id: string, name: string, input: object, text: string) => evidence.add({ message: { content: [
+    { type: 'tool_use', id, name, input }, { type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text }] }] } });
+  const page = '7d1f04c2-93ab-80e5-a1c6-0c5be27f9d13';
+  call('1', 'mcp__s__get', { id: 'BILL-42' }, JSON.stringify({ id: 'BILL-42', title: 'Charged twice', body: 'Three customers\nwere “charged” twice.' }).replace('“', '\\u201c'));
+  call('2', 'mcp__s__get', { id: 'BILL-57' }, 'BILL-57 Snapshot rebuild. Not started.');
+  // The search names the page. The result of the fetch does not repeat its ID, but the call does.
+  call('3', 'mcp__n__search', {}, 'https://notes.example/Recovery-runbook-' + page.replaceAll('-', ''));
+  call('4', 'mcp__n__fetch', { id: page }, '# Recovery runbook\nReplay starts from the **last saved** offset.');
+  const cite = (source: string, location: string, title: unknown, quote: unknown) => evidence.check([{ source, location, line: 0, title, quote }])[0];
+  assert.deepEqual(cite('Tickets', 'BILL-42', 'Charged twice', 'Three customers were "charged" twice.'),
+    { source: 'Tickets', location: 'BILL-42', line: 0, item: true, title: 'Charged twice', quote: 'Three customers were "charged" twice.' });
+  assert.deepEqual(cite('Notes', page, 'Recovery runbook', 'Replay starts from the last saved offset.'),
+    { source: 'Notes', location: page, line: 0, item: true, title: 'Recovery runbook', quote: 'Replay starts from the last saved offset.' });
+  const bare = { source: 'Tickets', location: 'BILL-42', line: 0, item: true };
+  for (const [title, quote] of [['Snapshot rebuild', 'Not started.'], ['Invented', 'Four customers were charged.'], ['', ''], [undefined, 7]]) {
+    assert.deepEqual(cite('Tickets', 'BILL-42', title, quote), bare, 'Words about another ticket, or that no tool returned, must go');
+  }
+  assert.equal(evidence.check([{ source: 'Tickets', location: 'BILL-42', line: 0 }, { source: 'Tickets', location: 'BILL-57', line: 0 }]).length, 2);
+});
+
+test('a source is named by its file, title or ticket, and never by a long ID', () => {
+  const page = { source: 'Notes', location: '7d1f04c2-93ab-80e5-a1c6-0c5be27f9d13', line: 0, item: true };
+  const parts: [Reference, string, string, string][] = [
+    [{ source: 'billing', location: 'src/charge.ts', line: 12 }, 'charge.ts', 'billing/src · line 12', 'billing/src/charge.ts:12'],
+    [{ source: 'notes.md', location: 'notes.md', line: 0 }, 'notes.md', 'File', 'notes.md'],
+    [{ source: 'Linear', location: 'BILL-42', line: 0, item: true, title: 'Charged twice' }, 'Charged twice', 'Linear · BILL-42', 'Linear BILL-42'],
+    [{ source: 'Linear', location: 'BILL-42', line: 0, item: true }, 'BILL-42', 'Linear', 'Linear BILL-42'],
+    [{ source: 'Notes', location: 'Runbook', line: 0, item: true, title: 'Runbook' }, 'Runbook', 'Notes', 'Notes Runbook'],
+    [{ ...page, title: 'Runbook' }, 'Runbook', 'Notes', 'Notes Runbook'],
+    [page, 'Notes', 'Page', 'Notes page'],
+  ];
+  for (const [reference, title, where, label] of parts) {
+    assert.deepEqual(referenceParts(reference), { title, where });
+    assert.equal(referenceLabel(reference), label);
+  }
+});
+
 test('lines that a search printed are evidence, and a search that hid them is not', () => {
   const files = ['a-1-b.ts', '2026-12-01/log.ts', 'one.ts', 'quiet.ts', 'count.ts'];
   const evidence = new Evidence(path => files.includes(path.slice(6)) ? { source: 'repo', location: path.slice(6) } : undefined, []);
@@ -407,7 +446,9 @@ test('exports and the projector name the evidence for a finding, without the lin
   finishReview(s, review, prepare(s, 'Challenge', ''), [change]);
   assert.deepEqual(review.suggestions?.map(c => c.references), [[reference]], 'A linked source can support a change with no transcript line');
   addChallenge(s, review, 0, 'questions', 'Why does it charge twice?');
+  s.design!.at(-1)!.changes[0]!.after!.references!.push({ source: 'Linear', location: 'BILL-42', line: 0, item: true, title: 'Charged twice', quote: 'A private quote.' });
   for (const text of [exportNotes(s), exportDesign(s), reviewText(review), designMarkdown(s), reviewText(review, true)]) {
+    assert.doesNotMatch(text, /private quote/);
     assert.match(text, /Sources: .*charge\.ts:12/);
     assert.doesNotMatch(text, /charge\(\)/);
   }

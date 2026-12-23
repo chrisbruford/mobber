@@ -12,7 +12,7 @@ import DesignReview from './DesignReview.vue';
 import Markdown from './Markdown.vue';
 import ChallengeList from './ChallengeList.vue';
 import { reviewText } from './challenge';
-import References from './References.vue';
+import Sources from './Sources.vue';
 import { linkedTo } from './useLinked';
 
 const props = defineProps<{ session: Session; saveFailed: boolean; tour: boolean; speechReady: boolean }>();
@@ -302,7 +302,7 @@ function showDesign() {
         <p v-if="running" role="status">{{ review.opened?.length && !review.text ? 'Reading ' + review.opened.at(-1) + '…' : 'Claude is responding…' }}</p>
         <p v-for="notice in review.notices" :key="notice" class="notice">{{ notice }}</p>
         <Markdown v-if="running || review.action !== 'Challenge' || review.challenges" :text="review.text" />
-        <References v-if="!running" :references="review.references" />
+        <Sources v-if="!running" :session :references="review.references" />
         <ChallengeList v-if="!running && review.action === 'Challenge'" :session :review @explore="compose('Ask Claude', $event)" />
         <p v-if="review.unverified" class="notice">Left out {{ review.unverified }} design {{ review.unverified === 1 ? 'change' : 'changes' }}, because Claude cited something it didn’t open.</p>
         <p v-if="review.designResult === 'invalid'" role="alert">Couldn't verify the proposed changes. Your design is unchanged.</p>

@@ -100,7 +100,7 @@ A structured proposal has a section, a numbered target, plain text and transcrip
 
 ## Why challenges have separate actions
 
-A risk Claude imagines can be worth exploring without any transcript evidence. For Challenge requests, [`claude.ts`](../claude.ts) asks for a short overview and one to three structured entries. [`parseChallenges()`](../src/challenge.ts) accepts only the risk, question and test text from each entry. Any separately proposed design edits still need sources. With linked sources on, an entry can also carry verified references.
+A risk Claude imagines can be worth exploring without any transcript evidence. For Challenge requests, [`claude.ts`](../claude.ts) asks for a short overview and one to three structured entries. [`parseChallenges()`](../src/challenge.ts) accepts only the risk, detail, question and test text from each entry. The risk is one short sentence, used as the heading. `headline()` splits an older entry, or a long risk, after its first sentence. Any separately proposed design edits still need sources. With linked sources on, an entry can also carry verified references.
 
 [`ChallengeList.vue`](../src/ChallengeList.vue) keeps the operator’s actions in `review.challengeState` keyed by entry index. The original answer stays in `review.challenges` and `review.text`.
 
