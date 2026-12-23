@@ -10,8 +10,8 @@ const steps = [
   ['share', 'Open the projector', 'Choose Share live board, then come back here. The projector shows saved changes and keeps the transcript private.'],
   ['edit', 'Add a consumer', 'Choose Edit flow. Append “, Reporting” after CRM and save. Watch the diagram change.'],
   ['listen', 'Follow the discussion', 'Play two fictional lines in the transcript. Your microphone stays off throughout the tour.'],
-  ['checkpoint', 'Catch up the room', 'Choose Sample checkpoint for a scripted response. In a real session you choose when to send text to Claude.'],
-  ['review', 'Review the proposal', 'Open the suggested change and apply it. The design gets a new version. Agreement is a separate step.'],
+  ['checkpoint', 'Catch up the room', 'Choose Sample checkpoint for a scripted response. In a real session you choose when to send text to Claude. Sources adds files, Linear or Notion.'],
+  ['review', 'Review the proposal', 'Open the suggested change. Sources shows the words, code and ticket behind it. Apply it to make a new design version. Agreement is a separate step.'],
   ['decide', 'Record a decision', 'Use + beside Agreed decisions. Try “Keep events for seven days” and approve it on behalf of this fictional team.'],
   ['export', 'Take the design with you', 'Export saves the discussion and design as Markdown. The download in Design leaves out the transcript. Tour edits disappear on exit.'],
 ] as const;

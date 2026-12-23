@@ -12,7 +12,7 @@ Linked sources let Claude read files, folders and MCP servers while it answers a
 | macOS Keychain, service `Mobber` | The token for a server, stored under the source ID |
 | Session in browser storage | `linked`: the IDs that are on in this session |
 
-The list survives a restart and is shared by all sessions on this Mac. Each session keeps its own choice. A new session copies the choice from the session that was open. A source that you add is on in the current session only. Older sessions, the example board and the tour have none.
+The list survives a restart and is shared by all sessions on this Mac. Each session keeps its own choice. A new session copies the choice from the session that was open. A source that you add is on in the current session only. Older sessions, the example board and the tour have none. The tour shows fictional sources on its sample checkpoint.
 
 The browser sends IDs. It never receives a token. Paths come from the macOS file window, so a page cannot ask the server to read a path of its choice.
 

@@ -14,6 +14,7 @@ import ChallengeList from './ChallengeList.vue';
 import { reviewText } from './challenge';
 import Sources from './Sources.vue';
 import { linkedTo } from './useLinked';
+import type { Reference } from './linked';
 
 const props = defineProps<{ session: Session; saveFailed: boolean; tour: boolean; speechReady: boolean }>();
 const emit = defineEmits<{ busy: [value: boolean]; audioBusy: [value: boolean]; capture: [value: Capture]; show: [slide: Slide]; download: []; setup: []; sources: [] }>();
@@ -143,10 +144,15 @@ function playDiscussion() {
   speak(0);
 }
 function sampleCheckpoint() {
-  const item: Review = { action: 'Checkpoint', focus: '', time: Date.now(),
+  // Scripted, like the rest of the tour. No file or ticket is read.
+  const references: Reference[] = [
+    { source: 'event-bus', location: 'src/retention.ts', line: 3, lines: [[2, "  topic: 'account-lifecycle',"], [3, '  retentionDays: 7,'], [4, '});']] },
+    { source: 'Linear', location: 'BILL-42', line: 0, item: true, title: 'Billing missed updates after the March outage', quote: 'Billing was offline for nine days. The first two days of updates were gone.' },
+  ];
+  const item: Review = { action: 'Checkpoint', focus: '', time: Date.now(), references,
     text: 'Billing can recover from three days offline. How will it catch up after more than a week?' };
   finishReview(props.session, item, prepare(props.session, 'Checkpoint', '', 'continue'),
-    [{ section: 'constraints', target: 0, text: 'The event bus retains seven days of updates.', sources: [discussionLine.value] }]);
+    [{ section: 'constraints', target: 0, text: 'The event bus retains seven days of updates.', sources: [discussionLine.value], references }]);
   openReview(item);
   discussionLine.value = 0;
 }
