@@ -284,8 +284,14 @@ try {
     await scene('00-tour');
     await click('Sample checkpoint');
     await tourCue('.review-link');
+    assert.match(await browser('get', 'text', '.tour'), /Sources/, 'The tour points to the evidence');
     await click('Review 1 design change');
+    assert.match(await browser('get', 'text', 'dialog[open]'), /Sources \(3\)/);
+    assert.doesNotMatch(await browser('get', 'text', 'dialog[open]'), /retentionDays/, 'Sources start closed');
+    await browser('click', 'dialog[open] .sources summary');
+    assert.match(await browser('get', 'text', 'dialog[open]'), /Transcript #4.*retention\.ts\s+event-bus\/src · line 3.*retentionDays: 7.*Linear · BILL-42\s+“Billing was offline/s);
     await tourCue('dialog[open] .primary');
+    await scene('00-tour-sources');
     await click('Apply 1 change');
     await browser('wait', '--text', 'Record a decision');
     await tourCue('.notes-decisions button');
