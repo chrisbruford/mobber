@@ -103,7 +103,8 @@ const sourceRequests: { path: string; body: any }[] = [];
 const linkedRequests: any[] = [];
 const release = Promise.withResolvers<void>();
 const code = { source: 'billing-service', location: 'src/charge.ts', line: 12, lines: [[11, 'async function charge(event) {'], [12, '  await payments.create(event.amount);'], [13, '  await saveOffset(event.id);']] };
-const ticket = { source: 'Linear', location: 'BILL-42', line: 0, item: true };
+const ticket = { source: 'Linear', location: 'BILL-42', line: 0, item: true, title: 'Customers charged twice after the March outage', quote: 'Three customers were charged twice when the consumer restarted.' };
+const page = { source: 'Notion', location: '7d1f04c2-93ab-80e5-a1c6-0c5be27f9d13', line: 0, item: true };
 // Serve a separate build. This process has no connection to the speech worker or Claude.
 const server = await preview({
   configFile: false, build: { outDir: '.mobber/ui' }, preview: { host: '127.0.0.1', port: 0 },
@@ -198,8 +199,8 @@ const server = await preview({
         res.write(JSON.stringify({ notice: 'old-notes is missing, so Claude didn’t read it.' }) + '\n');
         res.write(JSON.stringify({ opened: 'billing-service/src/charge.ts' }) + '\n');
         await release.promise;
-        return res.end(JSON.stringify(linked.challenge ? { session: id, text: 'One failure mode worth testing.', references: [], unverified: 1,
-          challenges: [{ ...challenge.challenges[0], references: [code, ticket] }], changes: [
+        return res.end(JSON.stringify(linked.challenge ? { session: id, text: 'One failure mode worth testing.', references: [page], unverified: 1,
+          challenges: [{ ...challenge.challenges[0], detail: 'Billing charges before it saves its offset.', references: [code, ticket] }], changes: [
             { section: 'risks', target: 0, text: 'A retry can charge twice.', sources: [1], references: [code] }] } :
           { session: id, text: 'Billing saves its offset after it charges.', references: [code], changes: [] }) + '\n');
       }
@@ -1077,7 +1078,7 @@ try {
     await browser('wait', '--text', 'Claude opened 1 item');
     assert.deepEqual(linkedRequests[0].sources, [library[0]!.id]);
     assert.equal(linkedRequests[0].investigate, undefined);
-    assert.match(await browser('get', 'text', '.result'), /src\/charge\.ts:12/);
+    assert.match(await browser('get', 'text', '.result'), /Sources \(1\)/);
     await click('Close response');
 
     await browser('fill', '.compose textarea', 'We charge once for each event.');
@@ -1092,13 +1093,26 @@ try {
     await click('Send to Claude');
     await browser('wait', '--text', 'Review 1 design change');
     assert.match(linkedRequests[1].investigate, /We charge once/);
-    assert.match(await browser('get', 'text', '.challenge'), /src\/charge\.ts:12.*payments\.create.*Linear BILL-42/s);
+    assert.match(await browser('get', 'text', '.challenge'), /twice\.\s+Billing charges before.*Question.*Test.*Sources \(2\)/s);
+    assert.doesNotMatch(await browser('get', 'text', '.result'), /payments\.create|March outage/, 'Sources start closed');
+    assert.equal((await browser('eval', `(() => {
+      const left = e => { const r = document.createRange(); r.selectNodeContents(e); return Math.round(r.getBoundingClientRect().left) };
+      const [h, ...rest] = document.querySelectorAll('.challenge h3, .challenge > p, .challenge .destinations');
+      return rest.length === 4 && rest.every(e => Math.abs(left(e) - left(h.lastChild)) <= 1);
+    })()`)).trim(), 'true', 'The heading and the text under it share one left edge');
+    await browser('scrollintoview', '.challenge summary');
+    await browser('click', '.challenge summary');
+    assert.match(await browser('get', 'text', '.challenge'), /charge\.ts\s+billing-service\/src · line 12.*payments\.create.*March outage\s+Linear · BILL-42\s+“Three customers/s);
+    await browser('scrollintoview', '.result > .sources summary');
+    await browser('click', '.result > .sources summary');
+    assert.match(await browser('get', 'text', '.result > .sources'), /Notion\s+Page/);
+    assert.doesNotMatch(await browser('get', 'text', '.result'), /7d1f04c2/);
     assert.match(await browser('get', 'text', '.result'), /Left out 1 design change/);
     await scene('17-evidence');
     await click('Review 1 design change');
-    assert.match(await browser('get', 'text', 'dialog[open]'), /src\/charge\.ts:12/);
+    assert.match(await browser('get', 'text', 'dialog[open]'), /Sources \(2\)/);
     await click('Apply 1 change');
-    assert.match(await browser('get', 'text', '.document'), /src\/charge\.ts:12/);
+    assert.match(await browser('get', 'text', '.document'), /Sources \(2\)/);
     await click('Show on projector');
     const design = await browser('eval', 'localStorage.getItem("mobber.room")');
     assert.doesNotMatch(design, /We charge once|payments\.create/, 'The projector names the evidence without the words or the code');
@@ -1115,10 +1129,13 @@ try {
     await click('Show on projector');
     const room = await browser('eval', 'localStorage.getItem("mobber.room")');
     assert.match(room, /charge a customer twice/);
-    assert.doesNotMatch(room, /payments\.create/, 'The projector names the evidence without the code');
+    assert.doesNotMatch(room, /payments\.create|Three customers/, 'The projector names the evidence without the code or the quote');
     await browser('tab', 't2');
     await browser('wait', '--text', 'charge a customer twice');
-    assert.equal(await evidence(), '"Sources: billing-service/src/charge.ts:12, Linear BILL-42"');
+    assert.equal(await evidence(), '"Sources: Notion page"');
+    const projected = await browser('get', 'text', 'body');
+    assert.match(projected, /Sources: billing-service\/src\/charge\.ts:12, Linear BILL-42/);
+    assert.doesNotMatch(projected, /Three customers|7d1f04c2/);
     await browser('tab', 't1');
     await click('Clear screen');
 

@@ -6,6 +6,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
+import type { Challenge } from '../src/challenge.ts';
+import type { Reference } from '../src/linked.ts';
 import { startServer } from './server.ts';
 
 const model = 'claude-haiku-5-5';
@@ -108,12 +110,16 @@ try {
     const events = await second.post('/checkpoint', { model, sources: [added[0], server], challenge: true, investigate: '#1 Asha: Billing consumes payment events. If it is offline for ten days it replays what it missed.',
       prompt: '#1 Asha: Billing consumes payment events. If it is offline for ten days it replays what it missed.' });
     const reply = events.at(-1);
-    const cited = names([...reply.references, ...reply.challenges.flatMap((c: { references?: [] }) => c.references ?? [])]).join('\n');
+    const references: Reference[] = [...reply.references, ...reply.challenges.flatMap((c: Challenge) => c.references ?? [])];
+    const cited = names(references).join('\n');
     assert.deepEqual(events.filter(e => e.notice), []);
     assert.match(cited, /adr-3\.md|charge\.ts/);
     assert.ok(called.includes('list_tickets'), 'Claude should use the allowed tool');
     assert.ok(called.every(name => name === 'list_tickets'), 'Claude used a tool that nobody allowed');
     console.log('Separate checks: cited\n  ' + [...new Set(cited.split('\n'))].join('\n  '));
+    // Claude chooses these words, so read them. Mobber already removed a title or quote that the tool did not return.
+    console.log('Quotes:\n  ' + references.filter(r => r.item).map(r => r.location + ' | ' + (r.title ?? 'no title') + ' | ' + (r.quote ?? 'no quote')).join('\n  '));
+    console.log('Headings:\n  ' + reply.challenges.map((c: Challenge) => c.risk + '\n    ' + c.detail).join('\n  '));
   })()]);
 
   await app.post('/sources/remove', { id: server });

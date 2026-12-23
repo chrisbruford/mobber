@@ -79,9 +79,11 @@ Claude puts citations in `references`, on the answer and on each change and chal
 - A file line must have been printed by `Read`, or by a `Grep` that showed line numbers.
 - A ticket or page must have its ID or title in a result from that server. Mobber matches text only, so a result that says "BILL-99 not found" also counts.
 
+For a ticket or page, Claude also gives a title and a short quote. Mobber keeps each one only if a result about that item has the same words. A result is about an item when it, or the call that asked for it, names the ID. A result that lists several items counts for all of them.
+
 Mobber removes other references. A proposed change with no transcript line and no remaining reference is left out, and the review says how many. This shows that Claude saw the text. A person still decides whether it supports the point.
 
-References appear in the operator window and in both Markdown exports. **Show on projector** names them too, for example `billing-service/src/charge.ts:12`, but leaves out the lines that Claude read. The live board shows only the item text, to save space. Nothing reaches the projector until the operator shows it or applies it to a shared design.
+In the operator window, **Sources (n)** opens the evidence for an answer, a challenge or a design item: what someone said, the lines of a file, and the title and quote of a ticket or page. A source saved without a title or quote shows only where it came from. Both Markdown exports and **Show on projector** name each source, for example `billing-service/src/charge.ts:12`, but leave out the lines and quotes. A page that only has a long ID is named by its title. The live board shows only the item text, to save space. Nothing reaches the projector until the operator shows it or applies it to a shared design.
 
 ## Briefing and Investigate in depth
 

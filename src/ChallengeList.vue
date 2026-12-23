@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { Check, MessageSquare, Plus, X } from '@lucide/vue';
-import { addChallenge, challengePrompt, stateFor, type Challenge, type Destination } from './challenge';
+import { addChallenge, challengePrompt, headline, stateFor, type Challenge, type Destination } from './challenge';
 import { maxItemLength, sections } from './design';
 import type { Review, Session } from './session';
 import Markdown from './Markdown.vue';
-import References from './References.vue';
+import Sources from './Sources.vue';
 
 const props = defineProps<{ review: Review; session: Session }>();
 const emit = defineEmits<{ explore: [prompt: string] }>();
@@ -44,17 +44,18 @@ async function dismiss(index: number, button: EventTarget | null) {
 </script>
 
 <template>
-  <article v-for="(item, i) in items" :key="i" class="challenge" :aria-label="'Challenge ' + (i+1)">
+  <article v-for="(item, i) in items" :key="i" class="challenge" :class="{ ranked: review.challenges && !review.challengeState?.[i]?.dismissed }" :aria-label="'Challenge ' + (i+1)">
     <div v-if="review.challengeState?.[i]?.dismissed" class="row">
       <small>Challenge {{ i+1 }} dismissed</small>
       <button class="text dismiss" @click="dismiss(i, $event.currentTarget)">Undo dismissal</button>
     </div>
     <template v-else>
       <template v-if="review.challenges">
-        <h3><span>{{ i+1 }}</span>{{ item.risk }}</h3>
-        <p>{{ item.question }}</p>
-        <p class="test"><strong>Test</strong> {{ item.test }}</p>
-        <References :references="item.references" :open="i === 0" />
+        <h3><span>{{ i+1 }}</span>{{ headline(item).title }}</h3>
+        <p v-if="headline(item).detail">{{ headline(item).detail }}</p>
+        <p class="ask"><strong>Question</strong> {{ item.question }}</p>
+        <p class="ask"><strong>Test</strong> {{ item.test }}</p>
+        <Sources :session :references="item.references" />
       </template>
       <Markdown v-else :text="review.text" />
       <div class="destinations">
@@ -94,11 +95,13 @@ async function dismiss(index: number, button: EventTarget | null) {
 
 <style scoped>
 .challenge { border-block-start: 1px solid var(--line); padding: 15px 0 8px; margin-top: 10px }
-.challenge h3 { display: flex; align-items: baseline; gap: 9px; font-size: 16px; letter-spacing: -.2px; line-height: 1.4 }
-.challenge h3 span { background: var(--pale); color: var(--purple); border-radius: 50%; font-size: 13px; text-align: center; flex: 0 0 24px; line-height: 24px }
+.ranked { position: relative; padding-left: 35px }
+.challenge h3 { font-size: 16px; letter-spacing: -.2px; line-height: 24px }
+.challenge h3 span { position: absolute; left: 0; width: 24px; background: var(--pale); color: var(--purple); border-radius: 50%; font-size: 13px; text-align: center }
 .challenge p { margin-top: 8px }
-.test { color: #48516a; font-size: 14px }
-.test strong { color: var(--ink); margin-right: 4px }
+.challenge h3 + p { margin-top: 4px }
+.ask { color: #48516a; font-size: 14px }
+.ask strong { color: var(--ink); margin-right: 4px }
 .challenge button { min-height: 34px; font-size: 13px; gap: 5px; padding: 6px 8px }
 .challenge svg { width: 15px; height: 15px }
 .destinations { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px }

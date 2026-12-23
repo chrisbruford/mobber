@@ -1,5 +1,5 @@
 import { normalize } from 'node:path/posix';
-import { referenceLabel, type Reference } from './src/linked.ts';
+import { longId, referenceLabel, type Reference } from './src/linked.ts';
 
 export interface Origin { source: string; location: string }
 interface Block {
@@ -12,11 +12,23 @@ function resultText(content: unknown): string {
   return Array.isArray(content) ? content.map(part => typeof part?.text === 'string' ? part.text : '').join('\n') : '';
 }
 
+// Tools return JSON or Markdown. Compare the words, not the escapes, marks and spacing around them.
+function words(text: string) {
+  return text.replace(/\\u([\da-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))).replace(/\\[nrt]/g, ' ')
+    .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[\\*_`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+// A result with BILL-42 is not evidence for BILL-4. An address often holds a long ID without its dashes.
+function mentions(text: string, id: string) {
+  return [id, ...(longId.test(id) ? [id.replaceAll('-', '')] : [])].some(form =>
+    RegExp('(?<![\\p{L}\\p{N}])' + RegExp.escape(form) + '(?![\\p{L}\\p{N}])', 'u').test(text));
+}
+
 // Record what the tools returned in this request. Claude can only cite something found here.
 export class Evidence {
   private calls = new Map<string, Block>();
   private files = new Map<string, Origin & { lines: Map<number, string> }>();
-  private items = new Map<string, string>();
+  private items = new Map<string, { input: string; text: string }[]>();
   private origin: (path: string) => Origin | undefined;
   private servers: { prefix: string; source: string }[];
 
@@ -56,7 +68,7 @@ export class Evidence {
       }
       const server = this.servers.find(s => call.name!.startsWith(s.prefix));
       if (server) {
-        this.items.set(server.source, (this.items.get(server.source) ?? '') + '\n' + text.toLowerCase());
+        this.items.set(server.source, [...this.items.get(server.source) ?? [], { input: words(JSON.stringify(call.input ?? {})), text: words(text) }]);
         opened.push(server.source + ' ' + call.name.slice(server.prefix.length));
       }
     }
@@ -84,7 +96,7 @@ export class Evidence {
       if (mine) for (const [n, line] of file.lines) mine.lines.set(n, line);
       else this.files.set(key, file);
     }
-    for (const [source, text] of other.items) this.items.set(source, (this.items.get(source) ?? '') + '\n' + text);
+    for (const [source, results] of other.items) this.items.set(source, [...this.items.get(source) ?? [], ...results]);
   }
 
   check(value: unknown): Reference[] {
@@ -92,19 +104,26 @@ export class Evidence {
     const kept = new Map<string, Reference>();
     for (const row of value.slice(0, 8)) {
       if (!row || typeof row.source !== 'string' || typeof row.location !== 'string' || !row.location.trim()) continue;
-      const reference = this.find(row.source, row.location.trim(), Number.isInteger(row.line) ? row.line : 0);
-      if (reference) kept.set(referenceLabel(reference), reference);
+      const reference = this.servers.some(s => s.source === row.source) ? this.item(row.source, row.location.trim(), row.title, row.quote) :
+        this.find(row.source, row.location.trim(), Number.isInteger(row.line) ? row.line : 0);
+      if (reference) kept.set(JSON.stringify([reference.source, reference.location, reference.line]), reference);
     }
     return [...kept.values()];
   }
 
+  private item(source: string, location: string, title: unknown, quote: unknown): Reference | undefined {
+    const id = words(location);
+    const results = this.items.get(source) ?? [];
+    if (id.length < 3 || location.length > 300 || !results.some(r => mentions(r.text, id))) return;
+    // Only quote results about this item, so that the words of one ticket never appear under another.
+    const about = results.filter(r => mentions(r.input, id) || mentions(r.text, id));
+    const seen = (value: unknown) => typeof value === 'string' && value.length <= 300 && words(value).length >= 3 &&
+      about.some(r => r.text.includes(words(value))) ? value.trim() : undefined;
+    const found = { title: seen(title), quote: seen(quote) };
+    return { source, location, line: 0, item: true, ...(found.title ? { title: found.title } : {}), ...(found.quote ? { quote: found.quote } : {}) };
+  }
+
   private find(source: string, location: string, line: number): Reference | undefined {
-    if (this.servers.some(s => s.source === source)) {
-      const known = location.length >= 3 && location.length <= 300 &&
-        // A result with BILL-42 is not evidence for BILL-4.
-        RegExp('(?<![\\p{L}\\p{N}])' + RegExp.escape(location.toLowerCase()) + '(?![\\p{L}\\p{N}])', 'u').test(this.items.get(source) ?? '');
-      return known ? { source, location, line: 0, item: true } : undefined;
-    }
     const origin = location.startsWith('/') ? this.origin(location) : undefined;
     const paths = origin?.source === source ? [origin.location] : [location,
       ...(location.startsWith(source + '/') ? [location.slice(source.length + 1)] : []),

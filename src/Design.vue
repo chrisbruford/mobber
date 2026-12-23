@@ -4,7 +4,6 @@ import { Check, ChevronRight, CircleCheck, Download, History, MonitorUp, Pencil,
 import { designItems, designMarkdown, maxItemLength, restoreDesign, saveItem, sectionKeys, sections, type Item, type Section } from './design';
 import { type Review, type Session } from './session';
 import Sources from './Sources.vue';
-import References from './References.vue';
 import Flow from './Flow.vue';
 import { flowSteps } from './board';
 
@@ -78,8 +77,7 @@ function restore(version: number) {
         <div v-for="item in items.filter(i => i.section === key)" :key="item.id" class="entry">
           <div>
             <p>{{ item.text }}</p>
-            <Sources :session :lines="item.sources" />
-            <References :references="item.references" />
+            <Sources :session :lines="item.sources" :references="item.references" />
           </div>
           <button class="icon" :aria-label="'Edit ' + sections[key] + ' · ' + item.text.slice(0, 45)"
             @click="edit(key, item)"><Pencil /></button>
@@ -121,7 +119,7 @@ function restore(version: number) {
             Draw up to four steps with arrows and up to three destinations separated by commas.
             Try <strong>Account service -&gt; Event bus -&gt; Billing, CRM</strong>.
           </p>
-          <Sources v-if="editing" :session :lines="editing.sources" />
+          <Sources v-if="editing" :session :lines="editing.sources" :references="editing.references" />
         </template>
         <p v-else>{{ editing?.text }}</p>
         <p v-if="error" role="alert">{{ error }}</p>

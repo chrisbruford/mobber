@@ -4,7 +4,7 @@ import { claudeArgs } from '../claude.ts';
 import { boardFor } from '../src/board.ts';
 import { designItems, exportDesign, maxItemLength, restoreDesign } from '../src/design.ts';
 import { exportNotes, finishReview, newSession, prepare, type Review } from '../src/session.ts';
-import { addChallenge, challengePrompt, parseChallenges, reviewText } from '../src/challenge.ts';
+import { addChallenge, challengePrompt, headline, parseChallenges, reviewText } from '../src/challenge.ts';
 
 const duplicate = { risk: 'Replay could send duplicate invoices.', test: 'Crash after sending.', question: 'How will Billing detect duplicates?' };
 const missed = { risk: 'An event could be lost.', test: 'Replay after an outage.', question: 'How long can we replay?' };
@@ -17,15 +17,29 @@ test('only Challenge requests ask for ranked risks with tests and open questions
   const schema = JSON.parse(args[args.indexOf('--json-schema') + 1]!);
   assert.ok(schema.required.includes('challenges'));
   assert.equal(schema.properties.challenges.maxItems, 3);
-  assert.deepEqual(schema.properties.challenges.items.required, ['risk', 'test', 'question']);
+  assert.deepEqual(schema.properties.challenges.items.required, ['risk', 'detail', 'test', 'question']);
   assert.deepEqual(args.slice(-2), ['--resume', 'prior']);
   const normal = claudeArgs('prior');
   assert.equal(JSON.parse(normal[normal.indexOf('--json-schema') + 1]!).properties.challenges, undefined);
   assert.deepEqual(parseChallenges([{ ...duplicate, dismissed: true, sources: [9] }]), [duplicate]);
   for (const invalid of [null, [], [null], [duplicate, {}], [{ ...duplicate, risk: ' ' }],
-    [{ ...duplicate, question: 42 }], [{ ...missed, test: 'a'.repeat(maxItemLength + 1) }], Array(4).fill(missed)]) {
+    [{ ...duplicate, question: 42 }], [{ ...duplicate, detail: 42 }], [{ ...missed, test: 'a'.repeat(maxItemLength + 1) }], Array(4).fill(missed)]) {
     assert.equal(parseChallenges(invalid), undefined);
   }
+});
+
+test('the heading is one short sentence, and the explanation follows it on the projector, in exports and in a follow-up', () => {
+  const detail = 'Billing charges first. A crash then repeats the charge.';
+  const [item] = parseChallenges([{ ...duplicate, detail: ' ' + detail }])!;
+  // An older challenge, or a reply that ignores the limit, holds everything in the risk.
+  const older = { ...duplicate, risk: duplicate.risk + ' ' + detail };
+  for (const challenge of [item!, older]) {
+    assert.deepEqual(headline(challenge), { title: duplicate.risk, detail });
+    const review = { ...response(), challenges: [challenge] };
+    for (const text of [reviewText(review), reviewText(review, true)]) assert.ok(text.includes('**' + duplicate.risk + '**\n\n' + detail + '\n\n' + duplicate.question));
+    assert.match(challengePrompt(challenge), /“Replay could send duplicate invoices\. Billing charges first\. A crash then repeats the charge\.”/);
+  }
+  assert.deepEqual(headline(missed), { title: missed.risk, detail: '' });
 });
 
 test('saving edited risks and questions adds independent revisions without approving decisions or changing the answer', () => {
